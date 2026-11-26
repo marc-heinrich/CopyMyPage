@@ -73,7 +73,41 @@ $cmpCleanupCandidate = 'C:/wamp/www/joomla6/components/com_copymypage/src/Servic
 & $cmpTestPhp -d xdebug.mode=off -d zend.exception_ignore_args=1 -d allow_url_fopen=0 -d "disable_functions=$cmpTestDisabledIo" -d session.save_path=C:/wamp/www/joomla6_test/tmp test/com_copymypage/native-dpcalendar-cleanup-mysql.php --driver=mysql "--cleanup-candidate=$cmpCleanupCandidate"
 ```
 
-Der optionale `--runner`-Pfad muss auf einen separat vorhandenen, geprüften zentralen Runner zeigen. Der lokale Runner aus `docs/` wird hier nicht mitgeliefert. Die Kernintegration verwendet simulierten Transport und ersetzt keine Qualifikation des realen Hetzner-Wrappers.
+### Requalifizierung für Joomla 6.2.0 und 6.2.1
+
+Mit `--runner=tools/hetzner-webcron/scheduler-central.php --runner-expect=qualified` prüft die Matrix das vollständige Profil des aktuellen Runners und die Ablehnung eines fehlenden Quellbaums. Bei einem archivierten Runner bleibt `--runner-expect=archive-rejection` der Standard. Dafür muss dessen erwarteter Quellstand vom verwendeten Kandidaten abweichen.
+
+`--core-root` wählt die Joomla-/DPCalendar-Dateien und den installierten, requalifizierten Zahlungsvertrag. Zulässig ist `joomla6_test` oder ein vorbereiteter Quellbaum unter dessen `tmp/`. Die Datenbankkonfiguration kommt in beiden Fällen aus `joomla6_test/configuration.php`. `--source-root` wählt die nativen Plugins und `--cleanup-candidate` den installierten #192-Kandidaten. Die übrigen CopyMyPage-Klassen kommen aus `src/`.
+
+```powershell
+$cmpTestRoot = 'C:/wamp/www/joomla6_test'
+$cmpTestConfig = @(
+    '-d', 'xdebug.mode=off', '-d', 'zend.exception_ignore_args=1', '-d', 'allow_url_fopen=0',
+    '-d', "disable_functions=$cmpTestDisabledIo",
+    '-d', "session.save_path=$cmpTestRoot/tmp", '-d', "sys_temp_dir=$cmpTestRoot/tmp"
+)
+$cmpNativeArgs = @(
+    'test/com_copymypage/native-dpcalendar-cleanup-mysql.php',
+    "--core-root=$cmpTestRoot", "--source-root=$cmpTestRoot",
+    "--cleanup-candidate=$cmpTestRoot/components/com_copymypage/src/Service/ReservationCleanupService.php",
+    '--runner=tools/hetzner-webcron/scheduler-central.php', '--runner-expect=qualified'
+)
+& $cmpTestPhp @cmpTestConfig @cmpNativeArgs --driver=mysqli
+& $cmpTestPhp @cmpTestConfig @cmpNativeArgs --driver=mysql
+& $cmpTestPhp @cmpTestConfig @cmpNativeArgs --driver=mysqli --suite=payment-mail
+& $cmpTestPhp @cmpTestConfig @cmpNativeArgs --driver=mysqli --suite=free-checkout
+& $cmpTestPhp @cmpTestConfig @cmpNativeArgs --driver=mysqli --suite=seat-release
+```
+
+Für die Vergleichsläufe `--core-root` auf den vorbereiteten 6.2.0-Quellbaum setzen. Die Zahlungs- und Checkout-Fixtures lassen sich auch mit PDO MySQL ausführen. Optional prüft `--seat-task-plugin` eine per SHA-256 zugelassene ältere Task-Revision.
+
+| Suite | Erwarteter Befund |
+| --- | --- |
+| `payment-mail` | Eigener Capture, Wiederholung ohne zweite Buchung oder Mail, Mail nach Commit sowie kostenlose Bestätigung und Mailunterdrückung. |
+| `free-checkout` | Echter Checkout-Einstieg verarbeitet synthetischen Cart und native Tickets. Der simulierte SMTP-Empfänger sieht den Commit. |
+| `seat-release` | Regulärer nativer Task gibt nur den abgelaufenen Bestand frei, schützt laufende und gebuchte Plätze und bleibt bei Wiederholung konsistent. |
+
+MySQL- und Joomla-Pfade sind echt. Der Provider- und SMTP-Transport ist simuliert. Der separat dokumentierte [Webcron-Profiltest](../tools/hetzner-webcron/README.md#wiederverwendbare-tests) benötigt keine Datenbank.
 
 ## Ergebnisse und Pflege
 

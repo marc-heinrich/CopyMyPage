@@ -68,3 +68,53 @@ Die nativen Läufe prüfen zusätzlich die tatsächlich gespeicherten Prüfbeleg
 Zahlungs-/Capture-Sperren, sichere gegenüber zurückgehaltenen Löschungen, späte Callbacks, Sitzfreigabe, Idempotenz, Konkurrenzsperren und verschachtelte Transaktionen bestehen die vorhandene Matrix. Live-/Sandbox-Endpunkte und Provider-Transaktionen sind vollständig simuliert; externe Netzwerk-/Mailfunktionen und URL-Streams waren technisch gesperrt. Kein Browser-, Hetzner-, echter Provider- oder Mail-Abnahmelauf. Das Hetzner-Deployment, die gesonderte Korrektur der Alt-Einträge 535/567/599 und die anschließende Dashboard-/Listen-/CSV-Abnahme bleiben offen.
 
 Nach Abschluss aller Läufe wurde der Restbestand synthetischer `cmp189n_*`-Tabellen lesend geprüft: **0**. Die Tabellen wurden auch bei den zuvor abgebrochenen Assertions durch den vorhandenen `finally`-Block entfernt.
+
+## Joomla-6.2.1-Requalifizierung und lokale Übernahme am 25.11.2026
+
+Die [Webcron-Quellprofile und Testbefehle](../../tools/hetzner-webcron/README.md#wiederverwendbare-tests)
+und die [nativen Testbefehle](../README.md#requalifizierung-für-joomla-620-und-621)
+gelten für Joomla 6.2.0 und 6.2.1 mit DPCalendar 10.12.4 sowie dem
+qualifizierten CopyMyPage-Stand von #192. Der Runner wurde bytegenau nach
+`tools/hetzner-webcron/`, der Zahlungsvertrag bytegenau in die autoritative
+Entwicklungsinstallation übernommen.
+
+| Datei | SHA-256 des übernommenen Kandidaten |
+| --- | --- |
+| [scheduler-central.php](../../tools/hetzner-webcron/scheduler-central.php) | `e369361d1a78dbb46c39e6f60226e290ec0a4dc8f39daf9d0981170453f7e7d1` |
+| `C:/wamp/www/joomla6/components/com_copymypage/src/Service/PaymentIntegrationContract.php` | `26fa0ad6e15984138cda75fb0f0674b1455c5c9ddce61e3440dcc2072a6e286e` |
+
+Die heruntergeladenen Betriebsprogramme stimmen bytegenau mit den vom
+Betreiber auf Hetzner gemessenen SHA-256-Werten überein.
+
+| Referenzdatei vor der Übernahme | SHA-256 |
+| --- | --- |
+| `scheduler-central.php` | `39decec549014794663ecf2f344185b4b93bcd1d1788d80c8db26a66e7a8a4f8` |
+| `hetzner-webcron.sh` | `cd9f4b0b6f405a66254b930960e34a2cf78686635dc05e36b9a08de0df70ffbb` |
+| `cron-operations.php` | `aea51d98aa5c9a2864b7ddb9c0fb5bb02e8cff53bb0052f3a72306c93aa91307` |
+
+**Testumgebung:** PHP 8.4.0 und isoliertes MySQL 9.1.0 in `joomla6_test`.
+Für Joomla 6.2.0 wurde ein separater Quellbaum im Test-Tempverzeichnis
+verwendet. Die Läufe verwendeten echte native Joomla-/DPCalendar-Klassen,
+den #192-Cleanup-Kandidaten und zufällig präfixierte synthetische Tabellen.
+Provider-HTTP und SMTP wurden simuliert. Für den ORM- und Scheduler-Teil
+wurden echte lokale Datenbankverbindungen verwendet.
+
+| Prüfung | Lokal neu gemessen |
+| --- | --- |
+| [Quellprofile, Installer und lesender Preflight](../../tools/hetzner-webcron/tests/qualification-test.php) | 78 Fälle bestanden. Alle 16 Scheduler-/Mail-Kombinationen, 21 fehlende und 21 unbekannte Quellen, alter Vertrag, zugelassene frühere Task-Revision und unveränderte Pending-Datei bei Erfolg und Ablehnung. |
+| [Native Bereinigung, Checkout und Scheduler](../com_copymypage/native-dpcalendar-cleanup-mysql.php) | Auf 6.2.1 je 531, auf 6.2.0 je 528 Assertions mit mysqli und PDO MySQL. Inklusive frischer und veralteter nativer Locks, einmaligem Resume pro Zyklus, nativem Logeintrag und unveränderten Zählern bei Exit 123. |
+| Gegenlauf mit archiviertem Runner aus `3715ca6` | 319 Assertions. Der Standardmodus weist den abweichenden #192-Quellstand erwartungsgemäß zurück. |
+| [Zahlung und Mail](../com_copymypage/payment-mail-mysql-fixture.php) | Je 31 Assertions pro Joomla-Stand und Datenbanktreiber. Eigener Capture, native Finalisierung und SMTP nach Commit. |
+| [Kostenloser Checkout](../com_copymypage/free-checkout-mysql-fixture.php) | Je 10 Assertions pro Joomla-Stand und Datenbanktreiber. Echter Checkout-Einstieg mit kostenlosen Tickets und Mail nach Commit. |
+| [Sitzfreigabe](../com_copymypage/seat-release-mysql-fixture.php) | Je 10 Assertions pro Joomla-Stand und je zugelassener Task-Revision. |
+| [Offline-, Betriebs- und Wrapper-Regressionen](../../tools/hetzner-webcron/README.md#wiederverwendbare-tests) | 125 PHP-Checks, 708 Operations-Assertions, 12 simulierte Wrapper-Fälle und Bash-Syntax bestanden. |
+
+PHP-Lint für 11 geänderte oder neue PHP-Dateien bestanden. Nach Testende
+verblieben 0 synthetische `cmp189n_*`-Tabellen.
+
+**Vom Betreiber gemeldet:** Hetzner-Inventur für Joomla 6.2.1, DPCalendar
+10.12.4 und CopyMyPage 0.0.28 mit 21 bestätigten Quellen und produktivem #192.
+Der Linux-Test für Kernel-`flock`, Deskriptorvererbung, Konkurrenz, Timeout
+und Pending-Schutz bestand auf Hetzner mit Exitcode `0`. Dieser Lauf
+ist getrennt von der noch offenen Zielabnahme des manuellen FTP-Uploads
+und des ersten kontrollierten Joomla-Webcrons.

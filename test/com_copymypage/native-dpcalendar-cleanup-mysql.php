@@ -4,7 +4,11 @@
  * --driver=mysqli (default) or --driver=mysql (PDO MySQL); --baseline reproduces the old PDO rejection.
  * CopyMyPage classes come from this repository; data always stays in the test DB.
  * --source-root=C:/wamp/www/joomla6[_test] selects installed native plugins (default: joomla6).
- * --checkout-only limits the run; --runner=.../scheduler-central.php also simulates the existing central runner.
+ * --core-root=... selects Joomla and DPCalendar classes from an isolated core tree under the test root.
+ * --checkout-only limits the run; --runner=... adds the central runner matrix.
+ * --runner-expect=qualified exercises the current full guard; the default tests archive rejection.
+ * --suite=payment-mail|free-checkout|seat-release selects a focused fixture.
+ * --seat-task-plugin=... optionally selects a qualified revision for the seat-release fixture.
  * --cleanup-candidate=.../ReservationCleanupService.php tests that installed class instead of repository src/.
  * Concurrency uses two real connections without launching helper processes.
  */
@@ -18,12 +22,24 @@ foreach(['curl_exec','curl_multi_exec','fsockopen','pfsockopen','stream_socket_c
     if(function_exists($f)) { throw new RuntimeException('Network/mail boundary must be disabled.'); }
 }
 if(ini_get('allow_url_fopen')) { throw new RuntimeException('URL streams must be disabled.'); }
-define('_JEXEC',1); define('JDEBUG',false); define('JVERSION','6.2.0');
-define('JPATH_BASE','C:/wamp/www/joomla6_test');
+define('_JEXEC',1); define('JDEBUG',false);
+$candidateOptions189=getopt('', ['source-root:', 'driver:', 'baseline', 'checkout-only', 'runner:',
+    'runner-expect:', 'cleanup-candidate:', 'core-root:', 'suite:', 'seat-task-plugin:']);
+$testRoot189=realpath('C:/wamp/www/joomla6_test');
+$coreRoot189=realpath($candidateOptions189['core-root'] ?? 'C:/wamp/www/joomla6_test');
+if ($testRoot189===false || $coreRoot189===false) { throw new RuntimeException('Missing isolated test root.'); }
+$testRoot189=str_replace('\\','/',$testRoot189);
+$coreRoot189=str_replace('\\','/',$coreRoot189);
+if (strtolower($testRoot189)!=='c:/wamp/www/joomla6_test' ||
+    ($coreRoot189!==$testRoot189 && !str_starts_with($coreRoot189,$testRoot189.'/tmp/'))) {
+    throw new RuntimeException('Joomla core root must stay inside the isolated installation.');
+}
+require $coreRoot189.'/libraries/src/Version.php';
+define('JVERSION',(new Joomla\CMS\Version())->getShortVersion());
+define('JPATH_BASE',$coreRoot189);
 require JPATH_BASE.'/includes/defines.php';
 $loader=require JPATH_LIBRARIES.'/vendor/autoload.php';
 require JPATH_ADMINISTRATOR.'/components/com_dpcalendar/vendor/autoload.php';
-$candidateOptions189=getopt('', ['source-root:', 'driver:', 'baseline', 'checkout-only', 'runner:', 'cleanup-candidate:']);
 $sourceRoot189=$candidateOptions189['source-root'] ?? 'C:/wamp/www/joomla6';
 $sourceRoot189=realpath($sourceRoot189);
 if(!in_array(strtolower(str_replace('\\','/',(string)$sourceRoot189)),['c:/wamp/www/joomla6','c:/wamp/www/joomla6_test'],true)){
@@ -188,9 +204,20 @@ function nativeApp189(Joomla\Database\DatabaseInterface $db, bool $realAcl = fal
     return [$app,$factory,$container,$user];
 }
 
-require JPATH_BASE.'/configuration.php';$cfg=new JConfig();
+require $testRoot189.'/configuration.php';$cfg=new JConfig();
 verifyN189($cfg->db==='joomla_db_test' && in_array($cfg->host,['localhost','127.0.0.1','::1'],true),'Unexpected test DB.');
-$options=getopt('', ['source-root:', 'driver:', 'baseline', 'checkout-only', 'runner:', 'cleanup-candidate:']);
+$options=$candidateOptions189;
+$runnerExpectation=$options['runner-expect'] ?? 'archive-rejection';
+if (!in_array($runnerExpectation,['archive-rejection','qualified'],true) ||
+    (isset($options['runner-expect']) && !isset($options['runner']))) {
+    throw new RuntimeException('Select a valid runner expectation together with --runner.');
+}
+$suite=$options['suite'] ?? null;
+if (($suite!==null && (!in_array($suite,['payment-mail','free-checkout','seat-release'],true) ||
+    isset($options['checkout-only']) || isset($options['baseline']))) ||
+    (isset($options['seat-task-plugin']) && $suite!=='seat-release')) {
+    throw new RuntimeException('Invalid focused suite options.');
+}
 $driver=$options['driver'] ?? 'mysqli';
 verifyN189(in_array($driver,['mysqli','mysql'],true),'Unsupported test driver.');
 $driverClass=$driver==='mysql' ? Joomla\Database\Mysql\MysqlDriver::class : Joomla\Database\Mysqli\MysqliDriver::class;
@@ -483,12 +510,22 @@ function safeDeletionMatrixN189(): void {
     echo "PASS mixed task deletes safe candidate and retains unmanaged candidate without bypassing the guard\n";
 }
 require __DIR__.'/native-checkout-scheduler-matrix.php';
+if (in_array($suite,['payment-mail','free-checkout'],true)) {
+    require __DIR__.'/payment-mail-mysql-fixture.php';
+}
+if ($suite==='free-checkout') { require __DIR__.'/free-checkout-mysql-fixture.php'; }
+if ($suite==='seat-release') { require __DIR__.'/seat-release-mysql-fixture.php'; }
 try {
     foreach($tables as $table){
         $db->getConnection()->query('CREATE TABLE `'.$prefix.$table.'` LIKE `'.$cfg->dbprefix.$table.'`');$created[]=$table;
     }
     [$app,$factory,$container,$actor]=nativeApp189($db);
     fixtureN189();
+    switch ($suite) {
+        case 'payment-mail': payments621(); return;
+        case 'free-checkout': completeFreeCheckout621(); return;
+        case 'seat-release': seatTask621(); return;
+    }
     if(array_key_exists('checkout-only',$options)) { checkoutSchedulerMatrix189(); echo 'RESULT checkout matrix: ',$GLOBALS['assertionsN189']," assertions passed; external calls: 0\n"; return; }
     if(array_key_exists('baseline',$options)){
         $before=snapshotN189();$rejected=false;

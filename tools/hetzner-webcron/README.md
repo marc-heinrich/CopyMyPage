@@ -86,17 +86,20 @@ Die IDs in der Vorlage sind Beispiele. Auf jeder Installation IDs, Routinen,
 Intervalle, Ersteller und Berechtigungen erneut prüfen. Die Konfiguration
 verändert keine Joomla-Tasks.
 
-Die Übertragbarkeit gilt für entsprechend qualifizierte CopyMyPage-Installationen.
-Die Implementierung prüft feste Quellcode-Hashes von Joomla, DPCalendar und
-CopyMyPage einschließlich des installierten `PaymentIntegrationContract`.
-Abweichende Versionen führen zu `qualified_source`; Hashes nicht ungeprüft
-ersetzen oder die Prüfung umgehen. Der gesamte Repository-Stand kann inzwischen
-vom damals qualifizierten installierten Stand abweichen.
+Für dev0.0.28 sind Joomla 6.2.0 und 6.2.1 mit DPCalendar 10.12.4 und dem
+CopyMyPage-Stand von #192 qualifiziert. Der Runner wählt das Profil anhand des
+Joomla-Manifests. Er prüft zusammen mit dem installierten
+`PaymentIntegrationContract.php` 21 Quelldateien per SHA-256. Das Scheduler-Paar
+und das Mail-Paar müssen zum selben Joomla-Stand gehören. Der Mailvertrag
+bestimmt das Profil auch beim eigenständigen Aufruf aus der Joomla-Laufzeit.
+Fehlende, unbekannte oder gemischte Quellen führen zum Abbruch.
 
-Vorausgesetzt werden Linux, Bash, PHP CLI mit `mysqli`, `proc_open`, `flock` und
-`fsync` sowie `curl`, `flock` und GNU `timeout`. Geprüft wurde PHP 8.4.27 mit
-Joomla 6.2.0, DPCalendar 10.12.4 und CopyMyPage 0.0.27. Windows/Git Bash ersetzt
-keine Prüfung der Linux-Rechte und Sperrweitergabe.
+Erforderlich sind Linux, Bash, PHP CLI mit `mysqli`, `SimpleXML`, `proc_open`,
+`flock` und `fsync` sowie `curl`, Kernel-`flock` und GNU `timeout`. Quellstand,
+Ergebnisse und SHA-256 der Kandidaten stehen im
+[Testnachweis für dev0.0.28](../../test/milestones/dev0.0.28.md). Für den
+konkreten FTP-Ablauf gilt der lokale Produktivleitfaden unter
+`docs/HETZNER_WEBCRON_PRODUCTION.md`.
 
 ## Überwachung und Logrotation
 
@@ -226,7 +229,8 @@ Die PHP-Suites brauchen auch für das Testdouble die Erweiterung `mysqli`.
 | Datei | Prüfzweck |
 | --- | --- |
 | `tests/offline-test.php` | Konfiguration, Offline-/Online-Wechsel, native Historie, Fehler und verweigerte Wiederholungen. |
-| `tests/preflight-fixture.php` | Abhängige Fixture mit synthetischen mysqli-Zeilen für den lesenden Preflight; nur über offline-test.php starten. |
+| `tests/preflight-fixture.php` | Synthetische mysqli-Zeilen für den lesenden Preflight, eingebunden von Offline- und Profiltest. |
+| `tests/qualification-test.php` | Quellprofile, alle 16 Scheduler-/Mail-Kombinationen, Ablehnung pro Quelldatei, Installer-Hooks und unveränderter Pending-Request. |
 | `tests/operations-test.php` | Alarmprotokoll mit simuliertem Transport, Betriebszustand, Löschfreigabe, Aufbewahrung und echte konkurrierende Dateischreiber. |
 | `tests/wrapper-test.sh` | Tatsächlicher Wrapper mit simuliertem PHP, flock und timeout; Exitcodes und Aufrufprotokoll. |
 | `tests/linux-test.sh` | Linux-Rechte, echte Kernel-Sperre, Deskriptorvererbung, Konkurrenz und Timeout; synthetischer Runner ohne HTTP. |
@@ -242,10 +246,21 @@ bash -n tests/linux-test.sh
 bash tests/wrapper-test.sh
 ```
 
-Die Preflight-Suite ersetzt in einer temporären Runner-Kopie ausschließlich
-Umgebungsgrenzen und qualifiziert synthetische Quellen; produktive Hashes werden
-nicht verändert. Die Operations-Suite simuliert die Alarmzustellung und prüft
-keinen echten externen Alarmkanal.
+Der Offline-Test nutzt einen synthetischen Hash. Der Profiltest verwendet die
+echten Quellprüfungen und zwei vertrauenswürdige lokale Quellbäume. Beide
+benötigen den requalifizierten Vertrag und den qualifizierten #192-Stand. Der
+Test verwendet temporäre Kopien, simuliert für den Preflight die Datenbank und
+für den Installer die Schemaanlage. Die zwei zusätzlichen Gegenproben
+verwenden die frühere Vertragsdatei und die früher freigegebene CopyMyPage-Task-Datei.
+
+```sh
+php tests/qualification-test.php --joomla-620=/pfad/zu/6.2.0 --joomla-621=/pfad/zu/6.2.1 \
+  --previous-contract=/pfad/zum/alten/PaymentIntegrationContract.php \
+  --alternate-task-plugin=/pfad/zur/frueheren/CopyMyPage.php
+```
+
+Erwartet werden 78 bestandene Fälle mit beiden optionalen Eingaben, 76 ohne
+sie. Die Operations-Suite simuliert die Alarmzustellung.
 
 Auf einem freigegebenen isolierten Linux-System zusätzlich ausführen:
 

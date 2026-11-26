@@ -2,7 +2,9 @@
 declare(strict_types=1);
 // Invoked only from a disposable copy prepared by offline-test.php.
 namespace Joomla\Component\CopyMyPage\Site\Service {
-    class PaymentIntegrationContract { const QUALIFIED = [1,2,3,4,5,6,7,8,9]; }
+    if (($argv[1] ?? '') !== '--qualified') {
+        class PaymentIntegrationContract { const QUALIFIED = [1,2,3,4,5,6,7,8,9]; }
+    }
 }
 namespace {
     class FixtureRows extends \mysqli_result {

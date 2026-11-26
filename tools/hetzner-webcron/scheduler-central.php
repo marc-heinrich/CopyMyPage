@@ -293,17 +293,23 @@ function safeReason(Throwable $e): string {
 function sourceGuards(): array {
     $files=[
         'components/com_copymypage/src/Service/PaymentReconciliationService.php'=>CMP_FIX,
-        'components/com_copymypage/src/Service/PaymentIntegrationContract.php'=>'0194e91cbee17ad7be50daba740f8002df0d6ebddb72b9f4998022a315800ddb',
+        'components/com_copymypage/src/Service/PaymentIntegrationContract.php'=>'26fa0ad6e15984138cda75fb0f0674b1455c5c9ddce61e3440dcc2072a6e286e',
         'plugins/system/schedulerunner/src/Extension/ScheduleRunner.php'=>'120ce1743e71fbc6aca6dcd5155650d614eff3a28478275019a19aac6f14c4a9',
         'administrator/components/com_scheduler/src/Scheduler/Scheduler.php'=>'7d03483d6c359c8d3bd70af5871a245408065a0bcaadeff27214d584b15e1d25',
-        'administrator/components/com_scheduler/src/Model/TaskModel.php'=>'87ebacd75339c9a2cf74679931855b1080cbded2539abd78a11aadcec2faa751',
-        'administrator/components/com_scheduler/src/Task/Task.php'=>'867d6b636bde31abae178cd05c771e3482ca7b63af2b13a2ebd20c3948ede52d',
+        'administrator/components/com_scheduler/src/Model/TaskModel.php'=>[
+            '6.2.0'=>'87ebacd75339c9a2cf74679931855b1080cbded2539abd78a11aadcec2faa751',
+            '6.2.1'=>'50e7e6d576a85a793d0353c927f88abe222a6c0df620958cb3249dc0ff5e743a',
+        ],
+        'administrator/components/com_scheduler/src/Task/Task.php'=>[
+            '6.2.0'=>'867d6b636bde31abae178cd05c771e3482ca7b63af2b13a2ebd20c3948ede52d',
+            '6.2.1'=>'2ff498456d5dcbdd61a7a1ee34bef0381dc8192eb326f7ab3ac3f4d51905d4d3',
+        ],
         'plugins/system/copymypage/src/Extension/CopyMyPage.php'=>'887bcd665d844a8a67805251dd2039a68bfb051d2cccea2dc3a675945f53f64d',
         'components/com_copymypage/src/Service/NativeCleanupTask.php'=>'063c64b2160291c5d98aab216c2c1290ff677d56170b2cd75e71de073ec13ef8',
         'components/com_copymypage/src/Service/NativeCleanupMVCFactoryProvider.php'=>'73ad524dfb4b2f58e10751a2429f6cc6f7742360abc6772ee360a62c2c1c13b9',
-        // CopyMyPage dev0.0.28 cleanup/callback sources requalified locally on 2026-11-17.
-        // Hetzner qualification still requires the installed sources and task configuration.
-        'components/com_copymypage/src/Service/ReservationCleanupService.php'=>'56630c1f6ffdbd7ec207da13724e2e3813cfa8b00b72cfbc1a6beca9b09fbbe2',
+        // Carneval target source inspected on 2026-11-19; includes the reviewed #192 audit serialization fix.
+        // Exact downloaded target bytes; native deletion remains disabled pending separate approval.
+        'components/com_copymypage/src/Service/ReservationCleanupService.php'=>'f2d396953687e9e9c67dab3f982027097e3ddb131923ebb89433a694c21e2ac4',
         'plugins/task/dpcalendar/src/Extension/DPCalendar.php'=>'e4b26fbbf23fcac743e56aa28c9679e014011e14f34542250ac13338f3d1fa14',
         'plugins/task/copymypage/src/Extension/CopyMyPage.php'=>[
             '82647e77af05bbf3f4cedd170ca89a2d746e4b07e1d163a37dd14e829981e8e9',
@@ -311,20 +317,35 @@ function sourceGuards(): array {
     ];
     return $files;
 }
-function verifySourceFiles(string $root, array $files): void {
+function verifySourceFiles(string $root, array $files): array {
+    $verified = [];
     foreach($files as $path=>$hashes) {
         $actual=(string)@hash_file('sha256',$root.'/'.$path);
         if (!in_array($actual,(array)$hashes,true)) throw new RuntimeException('qualified_source');
+        $verified[$path] = $actual;
     }
+    return $verified;
 }
 function qualifySources(?string $root = null): void {
     $root ??= config()['joomla_root'];
-    verifySourceFiles($root, sourceGuards());
+    $guards = sourceGuards();
+    $verified = verifySourceFiles($root, $guards);
+    $model = 'administrator/components/com_scheduler/src/Model/TaskModel.php';
+    $task = 'administrator/components/com_scheduler/src/Task/Task.php';
+    // Use one Joomla profile for both scheduler files and the mail contract.
+    $joomlaVersion = array_search($verified[$model], $guards[$model], true);
+    if ($joomlaVersion === false || $verified[$task] !== ($guards[$task][$joomlaVersion] ?? null)) {
+        throw new RuntimeException('qualified_source');
+    }
+    $manifest = @simplexml_load_file($root.'/administrator/manifests/files/joomla.xml', 'SimpleXMLElement', LIBXML_NONET);
+    if ($manifest === false || (string) $manifest->version !== $joomlaVersion) {
+        throw new RuntimeException('qualified_source');
+    }
     if(!defined('_JEXEC'))define('_JEXEC',1);
     if(!defined('JPATH_ROOT'))define('JPATH_ROOT',$root);
     if (JPATH_ROOT !== $root) throw new RuntimeException('qualified_source');
     require_once $root.'/components/com_copymypage/src/Service/PaymentIntegrationContract.php';
-    Joomla\Component\CopyMyPage\Site\Service\PaymentIntegrationContract::assertQualified();
+    Joomla\Component\CopyMyPage\Site\Service\PaymentIntegrationContract::assertQualified($joomlaVersion);
 }
 function executeObservedTask(array $before, int $id, string $phase, int $seconds, callable $snap,
     callable $request, callable $emit, callable $clock, callable $begin, callable $complete): int {

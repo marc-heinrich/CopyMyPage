@@ -267,13 +267,28 @@ function centralRunnerMatrix189(): void {
     global $options,$db,$app,$container;
     if(!isset($options['runner'])){return;}
     require_once $options['runner'];
-    $rejected=false;try{verifySourceFiles(JPATH_BASE,sourceGuards());}catch(RuntimeException $e){$rejected=$e->getMessage()==='qualified_source';}
-    verifyN189($rejected,'Expected archived runner qualification to reject changed candidate.');
-    echo "PASS archived runner source guard refuses unqualified current candidate; no guard weakened\n";
-    foreach(['release','hold','technical_error'] as $case){
+    if (($options['runner-expect'] ?? 'archive-rejection') === 'qualified') {
+        qualifySources(JPATH_ROOT);
+        $rejected=false;
+        try { qualifySources(JPATH_ROOT.'/missing-qualification-root'); }
+        catch (RuntimeException $e) { $rejected=$e->getMessage()==='qualified_source'; }
+        verifyN189($rejected,'The current runner must reject a root without its qualified sources.');
+        echo "PASS candidate runner qualifies real sources (".JVERSION.") and rejects missing sources\n";
+        schedulerLockThreshold621();
+    } else {
+        $rejected=false;
+        try { verifySourceFiles(JPATH_BASE,sourceGuards()); }
+        catch (RuntimeException $e) { $rejected=$e->getMessage()==='qualified_source'; }
+        verifyN189($rejected,'Expected archived runner qualification to reject changed candidate.');
+        echo "PASS archived runner source guard refuses unqualified current candidate\n";
+    }
+    foreach(['release','hold','technical_error','resume'] as $case){
         [$http,$client,$vendor,$dispatcher]=checkoutEnvironment189();checkoutStart189($dispatcher);
         if($case==='hold'){$http->code=404;}
         if($case==='technical_error'){$dispatcher->addListener('onContentBeforeDelete',static function($event):void{if($event->getContext()==='com_dpcalendar.booking'){throw new RuntimeException('Synthetic deletion failure.');}});}
+        if($case==='resume'){$dispatcher->addListener('onExecuteTask',static function($event):void{
+            $event->setResult(['status'=>Joomla\Component\Scheduler\Administrator\Task\Status::WILL_RESUME]);
+        },PHP_INT_MAX);}
         registerCheckoutComponent189('scheduler','\\Joomla\\Component\\Scheduler');
         $params=Joomla\CMS\Component\ComponentHelper::getParams('com_scheduler');$params->set('webcron.enabled',true);$params->set('webcron.key','SYNTHETIC-WEBCRON');
         $db->setQuery('UPDATE #__scheduler_tasks SET next_execution=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 MINUTE)')->execute();
@@ -287,6 +302,13 @@ function centralRunnerMatrix189(): void {
         $pending=false;$events=[];
         $rc=runCycle($snap,$request,static function($e)use(&$events):void{$events[]=$e;},static fn()=>microtime(true),static function($id):void{},0,210,6,['general'=>45,'payment'=>90],static function()use(&$pending):bool{return $pending;},static function()use(&$pending):void{verifyN189(!$pending,'Concurrent central request.');$pending=true;},static function()use(&$pending):void{$pending=false;});
         verifyN189($rc===($case==='technical_error'?21:0) && !$pending,'Central cycle misclassified native result: '.$case);
+        if ($case==='resume') {
+            $ends=array_values(array_filter($events,static fn($e)=>$e['event']==='task_end'));
+            $snapshot=$snap();
+            verifyN189(count($ends)===1 && $ends[0]['result']==='resume_pending' && $ends[0]['native_exit']===123,'Resume is observed exactly once in a cycle');
+            verifyN189((int)$snapshot['tasks'][189]['times_executed']===0 && (int)$snapshot['tasks'][189]['times_failed']===0 &&
+                (int)$snapshot['logs'][0]['exitcode']===123 && $snapshot['locked']===0,'Native 123 leaves counters unchanged, saves history and clears lock');
+        }
         $report=$container->get(ReservationCleanupService::class)->getNativeTaskReport();
         verifyN189($report['deleted']===($case==='release'?1:0) && $report['held']===($case==='hold'?1:0) && $report['errors']===($case==='technical_error'?1:0),'Central HOLD/error separation incorrect.');
         echo 'PASS central runner core -> real local Webcron/Task/log/adapter ', $case, ': exit ', $rc,"; transport/OS wrapper simulated\n";
@@ -301,4 +323,29 @@ function centralRunnerMatrix189(): void {
     }
     verifyN189($calls===1,'Guarded central request was dispatched.');
     echo "PASS central simulation: native lock, durable-pending guard, budget and uncertain transport stop safely\n";
+}
+
+function schedulerLockThreshold621(): void
+{
+    global $db;
+    checkoutEnvironment189();
+    registerCheckoutComponent189('scheduler','\\Joomla\\Component\\Scheduler');
+    Joomla\CMS\Component\ComponentHelper::getParams('com_scheduler')->set('timeout',300);
+    $scheduler=new Joomla\Component\Scheduler\Administrator\Scheduler\Scheduler();
+    $db->setQuery('UPDATE #__scheduler_tasks SET next_execution=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 2 MINUTE), locked=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 MINUTE), priority=2 WHERE id=189')->execute();
+    verifyN189($scheduler->getTask(['id'=>189])===null,'Native default cannot claim a running task');
+    if(JVERSION==='6.2.1'){
+        verifyN189($scheduler->getTask(['id'=>189,'allowConcurrent'=>true])===null,'Native explicit ID cannot steal a fresh lock even with concurrency enabled');
+        insertN189('scheduler_tasks',['id'=>190,'title'=>'SYNTHETIC unlocked selection','type'=>CMP_NATIVE,'state'=>1,
+            'created_by'=>189,'next_execution'=>gmdate('Y-m-d H:i:s',time()-60),'priority'=>1,
+            'params'=>'{}','execution_rules'=>'{}','cron_rules'=>'{}']);
+        $selected=$scheduler->getTask(['allowConcurrent'=>true]);
+        verifyN189($selected!==null && (int)$selected->get('id')===190,'Native automatic selection skips higher-priority freshly locked task');
+        verifyN189($selected->releaseLock(false),'Synthetic task lock released');
+    }
+    $db->setQuery('UPDATE #__scheduler_tasks SET locked=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 6 MINUTE) WHERE id=189')->execute();
+    $selected=$scheduler->getTask(['id'=>189]);
+    verifyN189($selected!==null && (int)$selected->get('id')===189,'Native selection permits the elapsed lock');
+    verifyN189($selected->releaseLock(false),'Synthetic aged lock released by test task');
+    echo "PASS native fresh/expired lock eligibility in ".JVERSION."\n";
 }
