@@ -3,6 +3,9 @@
 set -euo pipefail
 umask 077
 source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+if [[ -n "${CMP_WEBCRON_TEST_DIR:-}" ]]; then
+    source_dir="$(cd -- "$CMP_WEBCRON_TEST_DIR" && pwd -P)"
+fi
 temp_root="$(cd -- "${TMPDIR:-/tmp}" && pwd -P)"
 fixture="$(mktemp -d "$temp_root/cmp-webcron-wrapper.XXXXXXXX")"
 cleanup() {
@@ -104,6 +107,10 @@ run_case 10 0 site_offline
 run_case 20 20 payment_failure
 run_case 21 21 general_failure
 run_case 22 22 uncertain_or_guard_failure
+if [[ -n "${CMP_WEBCRON_TEST_DIR:-}" ]]; then
+    run_case 11 11 maintenance
+    run_case 24 24 degraded
+fi
 run_case 30 30 budget_reached
 run_case 124 124 hard_budget_uncertain
 run_case 137 137 hard_budget_uncertain

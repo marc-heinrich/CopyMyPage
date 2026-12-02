@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
-require dirname(__DIR__).'/scheduler-central.php';
+$runner = getenv('CMP_WEBCRON_TEST_DIR') ?: dirname(__DIR__);
+require $runner.'/scheduler-central.php';
 // Only fresh temporary files, synthetic tasks and injected HTTP transports.
 if (($argv[1] ?? '') === '--writer') {
     for ($i=0;$i<160;$i++) opsEvent($argv[2],['event'=>'synthetic','writer'=>(int)$argv[3],'seq'=>$i,'padding'=>str_repeat('x',900)]);
@@ -131,12 +132,23 @@ try {
     $policy=['enabled'=>true,'approved_definition_sha256'=>$inventory['tasks'][5]['definition_hash']];
     expect(taskInventory($tasks,time(),false,$cfg['tasks'],$policy)['due']===[5,6],'approved unchanged native task');
     $tasks[0]['created_by']=2; rejects(static fn()=>taskInventory($tasks,time(),false,$cfg['tasks'],$policy),'cleanup_policy');
-    file_put_contents($base.'/source.php','known revision');
-    $known=hash_file('sha256',$base.'/source.php');
-    verifySourceFiles($base,['source.php'=>[str_repeat('0',64),$known]]);
-    expect(true,'exact source allow-list accepts reviewed revision');
-    file_put_contents($base.'/source.php','unknown revision');
-    rejects(static fn()=>verifySourceFiles($base,['source.php'=>[str_repeat('0',64),$known]]),'qualified_source');
+    if (function_exists('verifySourceFiles')) {
+        file_put_contents($base.'/source.php','known revision');
+        $known=hash_file('sha256',$base.'/source.php');
+        verifySourceFiles($base,['source.php'=>[str_repeat('0',64),$known]]);
+        expect(true,'exact source allow-list accepts reviewed revision');
+        file_put_contents($base.'/source.php','unknown revision');
+        rejects(static fn()=>verifySourceFiles($base,['source.php'=>[str_repeat('0',64),$known]]),'qualified_source');
+    } else {
+        $profile = Joomla\Component\CopyMyPage\Site\Service\IntegrationSourceProfiles::class;
+        $known = '<?php return true;';
+        file_put_contents($base.'/source.php',$known);
+        file_put_contents($base.'/profiles.json',json_encode(['contract'=>[['source.php'=>$profile::fingerprint($known)]]],JSON_THROW_ON_ERROR));
+        expect($profile::inspect($base,'profiles.json','contract')['issue']===null,'qualified token profile accepts reviewed revision');
+        file_put_contents($base.'/source.php','<?php return false;');
+        expect($profile::inspect($base,'profiles.json','contract')['issue']['invariant']==='source_profile_unknown_or_mixed',
+            'changed source behavior rejected');
+    }
     echo "OK: $checks operations/rotation/policy assertions; 640 concurrent records, synthetic files only, HTTP simulated\n";
 } finally {
     // A unique flat fixture; do not follow links or recurse outside the Temp root.

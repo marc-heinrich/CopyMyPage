@@ -224,9 +224,9 @@ function payments621(): void
         verifyN189((int)$db->setQuery('SELECT COUNT(*) FROM #__dpcalendar_tickets WHERE state=1')->loadResult()===15,'All fifteen native tickets active');
         verifyN189(!$app->getDispatcher()->hasListener([PaymentMailScope::class,'beforeRendering'],'onMailBeforeRendering'),'Mail-scope listener restored');
         $seen=$observed();
-        if(JVERSION==='6.2.1') {
+        if(version_compare(JVERSION, '6.2.1', '>=')) {
             verifyN189(count($seen)===1 && $seen[0]===['host'=>'','user'=>'','pass'=>'','auth'=>'','oauth'=>null],
-                '6.2.1 alternative SMTP does not inherit host/credentials/OAuth');
+                'Alternative SMTP does not inherit host/credentials/OAuth on Joomla 6.2.1 and later');
         } else {
             verifyN189(count($seen)===1 && $seen[0]['host']==='global.invalid' && $seen[0]['auth']==='XOAUTH2',
                 '6.2.0 observed historic alternative SMTP behavior, with transport intercepted');

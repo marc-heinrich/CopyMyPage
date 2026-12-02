@@ -4,6 +4,9 @@ set -euo pipefail
 umask 077
 [[ "$(uname -s)" == Linux ]] || { echo 'Linux required; Git Bash is not a substitute.' >&2; exit 2; }
 source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+if [[ -n "${CMP_WEBCRON_TEST_DIR:-}" ]]; then
+    source_dir="$(cd -- "$CMP_WEBCRON_TEST_DIR" && pwd -P)"
+fi
 fixture="$(mktemp -d "${TMPDIR:-/tmp}/cmp-cron-linux.XXXXXXXX")"
 cleanup() { rm -f -- "$fixture"/* "$fixture"/.operations-*; rmdir -- "$fixture"; }
 trap cleanup EXIT

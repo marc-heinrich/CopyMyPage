@@ -24,7 +24,7 @@ foreach(['curl_exec','curl_multi_exec','fsockopen','pfsockopen','stream_socket_c
 if(ini_get('allow_url_fopen')) { throw new RuntimeException('URL streams must be disabled.'); }
 define('_JEXEC',1); define('JDEBUG',false);
 $candidateOptions189=getopt('', ['source-root:', 'driver:', 'baseline', 'checkout-only', 'runner:',
-    'runner-expect:', 'cleanup-candidate:', 'core-root:', 'suite:', 'seat-task-plugin:']);
+    'runner-expect:', 'cleanup-candidate:', 'core-root:', 'suite:', 'seat-task-plugin:', 'installed-candidate']);
 $testRoot189=realpath('C:/wamp/www/joomla6_test');
 $coreRoot189=realpath($candidateOptions189['core-root'] ?? 'C:/wamp/www/joomla6_test');
 if ($testRoot189===false || $coreRoot189===false) { throw new RuntimeException('Missing isolated test root.'); }
@@ -40,14 +40,19 @@ define('JPATH_BASE',$coreRoot189);
 require JPATH_BASE.'/includes/defines.php';
 $loader=require JPATH_LIBRARIES.'/vendor/autoload.php';
 require JPATH_ADMINISTRATOR.'/components/com_dpcalendar/vendor/autoload.php';
-$sourceRoot189=$candidateOptions189['source-root'] ?? 'C:/wamp/www/joomla6';
+$installedCandidate189=isset($candidateOptions189['installed-candidate']);
+$sourceRoot189=$candidateOptions189['source-root'] ?? ($installedCandidate189 ? $coreRoot189 : 'C:/wamp/www/joomla6');
 $sourceRoot189=realpath($sourceRoot189);
-if(!in_array(strtolower(str_replace('\\','/',(string)$sourceRoot189)),['c:/wamp/www/joomla6','c:/wamp/www/joomla6_test'],true)){
+$sourcePath189=strtolower(str_replace('\\','/',(string)$sourceRoot189));
+if(!in_array($sourcePath189,['c:/wamp/www/joomla6','c:/wamp/www/joomla6_test'],true)
+    && !($installedCandidate189 && $sourcePath189===strtolower($coreRoot189))){
     throw new RuntimeException('Unexpected installed source root.');
 }
 foreach(['Joomla\\CMS\\'=>JPATH_LIBRARIES.'/src',
- 'Joomla\\Component\\CopyMyPage\\Site\\'=>dirname(__DIR__,2).'/src/com_copymypage/site/src',
- 'Joomla\\Plugin\\System\\CopyMyPage\\'=>dirname(__DIR__,2).'/src/plg_system_copymypage/src',
+ 'Joomla\\Component\\CopyMyPage\\Site\\'=>$installedCandidate189
+    ? $coreRoot189.'/components/com_copymypage/src' : dirname(__DIR__,2).'/src/com_copymypage/site/src',
+ 'Joomla\\Plugin\\System\\CopyMyPage\\'=>$installedCandidate189
+    ? $coreRoot189.'/plugins/system/copymypage/src' : dirname(__DIR__,2).'/src/plg_system_copymypage/src',
  'DigitalPeak\\Component\\DPCalendar\\Administrator\\'=>JPATH_ADMINISTRATOR.'/components/com_dpcalendar/src',
  'DigitalPeak\\Component\\DPCalendar\\Site\\'=>JPATH_BASE.'/components/com_dpcalendar/src',
  'DigitalPeak\\Plugin\\Task\\DPCalendar\\'=>$sourceRoot189.'/plugins/task/dpcalendar/src',
@@ -60,7 +65,9 @@ use Joomla\Database\DatabaseInterface;
 use Joomla\Component\CopyMyPage\Site\Service\ReservationCleanupService;
 use Joomla\Component\CopyMyPage\Site\Service\NativeReservationService;
 
-$cleanupCandidate189=realpath($candidateOptions189['cleanup-candidate'] ?? dirname(__DIR__,2).'/src/com_copymypage/site/src/Service/ReservationCleanupService.php');
+$cleanupCandidate189=realpath($candidateOptions189['cleanup-candidate'] ?? ($installedCandidate189
+    ? $coreRoot189.'/components/com_copymypage/src/Service/ReservationCleanupService.php'
+    : dirname(__DIR__,2).'/src/com_copymypage/site/src/Service/ReservationCleanupService.php'));
 if(isset($candidateOptions189['cleanup-candidate']) && !in_array(strtolower(str_replace('\\','/',(string)$cleanupCandidate189)),[
     'c:/wamp/www/joomla6/components/com_copymypage/src/service/reservationcleanupservice.php',
     'c:/wamp/www/joomla6_test/components/com_copymypage/src/service/reservationcleanupservice.php'],true)){
@@ -213,9 +220,10 @@ if (!in_array($runnerExpectation,['archive-rejection','qualified'],true) ||
     throw new RuntimeException('Select a valid runner expectation together with --runner.');
 }
 $suite=$options['suite'] ?? null;
-if (($suite!==null && (!in_array($suite,['payment-mail','free-checkout','seat-release'],true) ||
+if (($suite!==null && (!in_array($suite,['payment-mail','free-checkout','seat-release','vendor-block'],true) ||
     isset($options['checkout-only']) || isset($options['baseline']))) ||
-    (isset($options['seat-task-plugin']) && $suite!=='seat-release')) {
+    (isset($options['seat-task-plugin']) && $suite!=='seat-release') ||
+    ($suite==='vendor-block' && (!$installedCandidate189 || $coreRoot189!==$testRoot189))) {
     throw new RuntimeException('Invalid focused suite options.');
 }
 $driver=$options['driver'] ?? 'mysqli';
@@ -235,6 +243,14 @@ $tables=['dpcalendar_bookings','dpcalendar_tickets','dpcalendar_events','dpcalen
  'copymypage_event_seats','copymypage_event_seating','copymypage_seats','copymypage_seat_layouts','copymypage_layout_tables',
  'extensions','action_logs','modules','languages','categories','assets','usergroups','user_usergroup_map','viewlevels','scheduler_tasks'];
 $created=[];
+$cleanupTables189=static function() use ($db, $prefix, &$created): void {
+    while ($created !== []) {
+        $table=$created[array_key_last($created)];
+        $db->getConnection()->query('DROP TABLE IF EXISTS `'.$prefix.$table.'`');
+        array_pop($created);
+    }
+};
+register_shutdown_function($cleanupTables189);
 function insertN189(string $table,array $data): void {
     global $db;
     foreach($db->getTableColumns('#__'.$table,false) as $field=>$meta){
@@ -525,6 +541,31 @@ try {
         case 'payment-mail': payments621(); return;
         case 'free-checkout': completeFreeCheckout621(); return;
         case 'seat-release': seatTask621(); return;
+        case 'vendor-block':
+            schedulerFixtureN189();
+            [$app,$factory,$container,$actor]=nativeApp189($db,true);
+            bootSchedulerTaskN189(true);
+            $before=snapshotN189(false);
+            verifyN189(!schedulerRunN189() && snapshotN189(false)===$before,
+                'Unqualified native task mutated a booking, cart, seats or audit.');
+            $system=new Joomla\Plugin\System\CopyMyPage\Extension\CopyMyPage(['name'=>'copymypage','type'=>'system']);
+            $system->setApplication($app);
+            $booking=$db->setQuery('SELECT * FROM #__dpcalendar_bookings')->loadObject();
+            $callback=new DigitalPeak\Component\DPCalendar\Administrator\Event\PaymentCallBackEvent(
+                'onDPPaymentCallBack', ['booking'=>$booking,'data'=>['PayerID'=>'SYNTHETIC']]
+            );
+            $blocked=false;
+            try { $system->guardNativeProviderCallback($callback); }
+            catch (RuntimeException $error) { $blocked=str_contains($error->getMessage(), 'native_payment'); }
+            verifyN189($blocked && snapshotN189(false)===$before, 'Unqualified native callback changed payment state.');
+            $pluginProvider=require JPATH_ROOT.'/plugins/dpcalendarpay/copymypagepaypal/services/provider.php';
+            $pluginProvider->register($container);
+            $plugin=$container->get(Joomla\CMS\Extension\PluginInterface::class);
+            verifyN189($plugin instanceof Joomla\CMS\Plugin\CMSPlugin
+                && !class_exists(Joomla\Plugin\DPCalendarPay\CopyMyPagePayPal\Extension\CopyMyPagePayPal::class,false)
+                && !method_exists($plugin,'onDPPaymentCallBack'), 'Unqualified owned provider was exposed.');
+            echo 'RESULT vendor block: ',$GLOBALS['assertionsN189']," assertions; no vendor payment or mail calls\n";
+            return;
     }
     if(array_key_exists('checkout-only',$options)) { checkoutSchedulerMatrix189(); echo 'RESULT checkout matrix: ',$GLOBALS['assertionsN189']," assertions passed; external calls: 0\n"; return; }
     if(array_key_exists('baseline',$options)){
@@ -758,4 +799,4 @@ try {
     verifyN189($serializationFailed192 && $binarySnapshot192()===$before192,'Audit serialization failure committed native deletion or released seats.');
     echo "PASS Issue 192: real audit JsonException rolls booking, tickets, seats, cart, inventory and audit back together\n";
     echo "RESULT native qualification: ",$GLOBALS['assertionsN189']," assertions passed; real task/ACL/DB; vendor HTTP simulated; external provider/mail calls: 0\n";
-} finally { foreach(array_reverse($created) as $table){$db->getConnection()->query('DROP TABLE IF EXISTS `'.$prefix.$table.'`');} }
+} finally { $cleanupTables189(); }

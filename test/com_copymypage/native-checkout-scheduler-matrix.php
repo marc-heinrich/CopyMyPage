@@ -271,7 +271,9 @@ function centralRunnerMatrix189(): void {
         qualifySources(JPATH_ROOT);
         $rejected=false;
         try { qualifySources(JPATH_ROOT.'/missing-qualification-root'); }
-        catch (RuntimeException $e) { $rejected=$e->getMessage()==='qualified_source'; }
+        catch (RuntimeException $e) {
+            $rejected=in_array($e->getMessage(), ['qualified_source','compatibility_blocked'], true);
+        }
         verifyN189($rejected,'The current runner must reject a root without its qualified sources.');
         echo "PASS candidate runner qualifies real sources (".JVERSION.") and rejects missing sources\n";
         schedulerLockThreshold621();

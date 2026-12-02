@@ -9,6 +9,7 @@ Diese versionierte Ablage enthält Regressionstests und synthetische Eingabedate
 - [Callback-Bootstrap](com_copymypage/booking-callback-bootstrap.php): Joomla-/DPCalendar-Einstieg mit SQLite im Arbeitsspeicher.
 - [Native Cleanup-Integration](com_copymypage/native-dpcalendar-cleanup-mysql.php): echter nativer Task-/Modellablauf mit synthetischen Tabellen und simuliertem Provider-HTTP.
 - [Action-Log-Prüfbeleg, Issue #192](com_copymypage/action-log-provider-check.php): JSON-Datentypen, verlustfreie Rekonstruktion und echte Joomla-Ausgabe ohne Datenbankzugriff.
+- [Webcron- und Integrationsverträge](#webcron-updatekandidat): Teilbetrieb, unbekannte Profile, Pending, native Updates und Monitoring.
 - [Sitzplan-Fixtures](fixtures/seat-layouts/): Testpläne für gezielte lokale Importversuche; keine automatische Installation oder Datenbankbefüllung.
 
 ## Quellen und Voraussetzungen
@@ -108,6 +109,46 @@ Für die Vergleichsläufe `--core-root` auf den vorbereiteten 6.2.0-Quellbaum se
 | `seat-release` | Regulärer nativer Task gibt nur den abgelaufenen Bestand frei, schützt laufende und gebuchte Plätze und bleibt bei Wiederholung konsistent. |
 
 MySQL- und Joomla-Pfade sind echt. Der Provider- und SMTP-Transport ist simuliert. Der separat dokumentierte [Webcron-Profiltest](../tools/hetzner-webcron/README.md#wiederverwendbare-tests) benötigt keine Datenbank.
+
+## Webcron-Updatekandidat
+
+Die [Architekturdokumentation](../tools/hetzner-webcron/ARCHITECTURE.md) beschreibt den isolierten Kandidaten und seine Betriebsgrenzen. Die folgenden Befehle setzen den Kandidaten in `joomla6_test` und die vorbereiteten Quellbäume `core-6.2.0`, `core-6.2.1` und `core-6.2.2` mit DPCalendar 10.12.4 und den Kandidatendateien voraus. Im regulären Testroot ist DPCalendar 11.0.0 installiert.
+
+```powershell
+$cmpPhp = 'C:/wamp/bin/php/php8.4.0/php.exe'
+$cmpLab = 'C:/wamp/www/joomla6_test'
+$cmpWork = "$cmpLab/tmp/cmp-update-robust"
+$cmpRunner = "$cmpWork/webcron/scheduler-central.php"
+$cmpIo = @(
+    '-d','xdebug.mode=off','-d','zend.exception_ignore_args=1','-d','allow_url_fopen=0',
+    '-d','disable_functions=curl_exec,curl_multi_exec,fsockopen,pfsockopen,stream_socket_client,mail',
+    '-d',"session.save_path=$cmpLab/tmp",'-d',"sys_temp_dir=$cmpLab/tmp"
+)
+$cmpProfiles = @(
+    "--runner=$cmpRunner","--joomla-620=$cmpWork/core-6.2.0",
+    "--joomla-621=$cmpWork/core-6.2.1","--joomla-622=$cmpWork/core-6.2.2","--dpcalendar-1100=$cmpLab"
+)
+& $cmpPhp @cmpIo test/com_copymypage/webcron-integration-contracts.php @cmpProfiles
+
+$cmpNative = @('test/com_copymypage/native-dpcalendar-cleanup-mysql.php','--installed-candidate')
+foreach ($cmpVersion in '6.2.0','6.2.1','6.2.2') {
+    foreach ($cmpDriver in 'mysqli','mysql') {
+        & $cmpPhp @cmpIo @cmpNative "--core-root=$cmpWork/core-$cmpVersion" "--runner=$cmpRunner" --runner-expect=qualified "--driver=$cmpDriver"
+        if ($LASTEXITCODE -ne 0) { throw 'Native Regression fehlgeschlagen' }
+    }
+}
+& $cmpPhp @cmpIo @cmpNative "--core-root=$cmpLab" --suite=vendor-block
+& $cmpPhp @cmpIo @cmpNative "--core-root=$cmpLab" --suite=seat-release
+$env:CMP_WEBCRON_TEST_DIR = "$cmpWork/webcron"
+& $cmpPhp @cmpIo tools/hetzner-webcron/tests/operations-test.php
+& 'C:/Program Files/Git/bin/bash.exe' tools/hetzner-webcron/tests/wrapper-test.sh
+```
+
+Die Vertragsmatrix führt keine DB- oder Netzoperationen aus. Sie arbeitet bei Fehlerproben mit temporären Kopien der tatsächlichen Quellen. Die native Matrix lädt mit `--installed-candidate` auch den CopyMyPage-Anwendungs- und Systemplugin-Code aus dem ausgewählten Baum. Sie schreibt nur in zufällig präfixierte synthetische Tabellen in der isolierten Testdatenbank. `--suite=vendor-block` prüft auf installiertem DPCalendar 11 die Ablehnung von nativer Löschung und Callback ohne Datenänderung sowie den inaktiven PayPal-Provider. `--suite=free-checkout` und `--suite=payment-mail` prüfen getrennt die kostenlose Bestellung und den eigenen Capture-/Mailpfad. `--suite=seat-release` führt den realen Sitzplatz-Task aus.
+
+Für reale Updates arbeitet [joomla-core-update-fixture.php](com_copymypage/joomla-core-update-fixture.php) auf einer frisch per Joomla-Installer in `$cmpWork/core-upgrade` installierten synthetischen Site. Sie braucht einen neu erzeugten Präfix `cmpup` plus acht Hexzeichen und abschließenden Unterstrich, die getrennte Testdatenbank, deaktiviertes Joomla-Mail und lokale Temp-/Log-/Sessionpfade. Keine realen Buchungs- oder Nutzerbestände kopieren. Für den Aufruf `session.save_path` auf `$cmpWork/core-upgrade/tmp` setzen. Den qualifizierten CopyMyPage-Quellstand in diesen Baum übernehmen. Für jedes verifizierte Joomla-Updatepaket `--phase=extract --package=… --sha256=…`, danach `--phase=finalise` und `--phase=inspect` ausführen. Die Extraktion und SQL-Finalisierung nutzen native Joomla-Methoden. Für DPCalendar-ZIPs `--phase=install-extension --package=… --sha256=…` und danach `--phase=inspect` ausführen. `--site` und `--runner` sind in allen Phasen Pflicht. Bei fehlgeschlagener Installation den Testzustand inklusive Wartungsmarker bis zur Diagnose erhalten.
+
+Bei kompatiblen Ständen wird `healthy` erwartet. Eine offene Joomla-Installation wird als `maintenance` mit abweichender registrierter Version sichtbar. Der Major-Update-Gegenlauf kann erwartetes `degraded` liefern. Die erwarteten Zulassungen sind pro Routine zu prüfen. Dieses Verfahren aktualisiert keine freigegebenen Profile. Der Linux-Test benötigt echtes Linux und verwendet bei gesetztem `CMP_WEBCRON_TEST_DIR` den angegebenen Kandidaten. Der Bash-Wrapper-Test mit Doubles prüft Argumente, Exitcodes und Protokollierung.
 
 ## Ergebnisse und Pflege
 

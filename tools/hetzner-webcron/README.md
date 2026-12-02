@@ -12,6 +12,9 @@ GitHub-Issues und Meilensteinen geführt:
 [native Buchungslöschung #189](https://github.com/marc-heinrich/CopyMyPage/issues/189).
 Diese Anleitung ist keine Produktivfreigabe.
 
+Die [Architekturdokumentation des isolierten Updatekandidaten](ARCHITECTURE.md)
+beschreibt die funktionsbezogenen Verträge und das Verfahren für die spätere Abnahme.
+
 Der Cron gehört außerhalb des öffentlich erreichbaren Joomla-Webroots auf den
 Server. Er wird separat eingerichtet und ist keine installierbare
 Joomla-Erweiterung. Deshalb liegt er unter `tools/`, außerhalb von `src/`,
