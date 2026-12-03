@@ -14,7 +14,8 @@ $site = realpath($options['site'] ?? '__missing__');
 $phase = $options['phase'] ?? '';
 $runner = realpath($options['runner'] ?? '__missing__');
 if ($site === false || $runner === false || !in_array($phase, ['inspect','extract','finalise','install-extension'], true)
-    || strtolower(str_replace('\\', '/', $site)) !== 'c:/wamp/www/joomla6_test/tmp/cmp-update-robust/core-upgrade') {
+    || !preg_match('~^c:/wamp/www/joomla6_test/tmp/cmp-update-robust/core-upgrade(?:-phase2-[a-f0-9]{8})?$~D',
+        strtolower(str_replace('\\', '/', $site)))) {
     throw new RuntimeException('Supply the prepared synthetic site, candidate runner and phase.');
 }
 if (ini_get('allow_url_fopen') || array_filter(['curl_exec','curl_multi_exec','fsockopen','pfsockopen','stream_socket_client','mail'], 'function_exists')) {
@@ -64,6 +65,10 @@ if ($phase === 'inspect') {
     exit(0);
 }
 
+$_SERVER['HTTP_HOST'] = 'localhost';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['REQUEST_URI'] = '/';
+$_SERVER['SCRIPT_NAME'] = '/index.php';
 define('JPATH_BASE', $site);
 require $site.'/includes/defines.php';
 require $site.'/includes/framework.php';

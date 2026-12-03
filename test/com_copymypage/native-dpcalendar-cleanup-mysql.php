@@ -220,7 +220,7 @@ if (!in_array($runnerExpectation,['archive-rejection','qualified'],true) ||
     throw new RuntimeException('Select a valid runner expectation together with --runner.');
 }
 $suite=$options['suite'] ?? null;
-if (($suite!==null && (!in_array($suite,['payment-mail','free-checkout','seat-release','vendor-block'],true) ||
+if (($suite!==null && (!in_array($suite,['payment-mail','free-checkout','seat-release','vendor-block','provider-install'],true) ||
     isset($options['checkout-only']) || isset($options['baseline']))) ||
     (isset($options['seat-task-plugin']) && $suite!=='seat-release') ||
     ($suite==='vendor-block' && (!$installedCandidate189 || $coreRoot189!==$testRoot189))) {
@@ -241,7 +241,8 @@ foreach($db->setQuery('SHOW GRANTS')->loadColumn() as $grant) {
 $tables=['dpcalendar_bookings','dpcalendar_tickets','dpcalendar_events','dpcalendar_events_hosts','users',
  'copymypage_ticket_carts','copymypage_ticket_cart_items','copymypage_ticket_customers','copymypage_payment_attempts',
  'copymypage_event_seats','copymypage_event_seating','copymypage_seats','copymypage_seat_layouts','copymypage_layout_tables',
- 'extensions','action_logs','modules','languages','categories','assets','usergroups','user_usergroup_map','viewlevels','scheduler_tasks'];
+ 'extensions','schemas','action_logs','modules','languages','categories','assets','usergroups','user_usergroup_map','viewlevels','scheduler_tasks'];
+if ($suite==='provider-install') { $tables[]='copymypage_mail_outbox'; }
 $created=[];
 $cleanupTables189=static function() use ($db, $prefix, &$created): void {
     while ($created !== []) {
@@ -259,9 +260,26 @@ function insertN189(string $table,array $data): void {
     }
     $row=(object)$data;$db->insertObject('#__'.$table,$row);
 }
+function seedContractMetadataN189(): void
+{
+    global $coreRoot189;
+    $core = simplexml_load_file($coreRoot189.'/administrator/manifests/files/joomla.xml');
+    $calendar = simplexml_load_file($coreRoot189.'/administrator/components/com_dpcalendar/dpcalendar.xml');
+    $schemas = glob($coreRoot189.'/administrator/components/com_admin/sql/updates/mysql/*.sql');
+    $versions = array_map(static fn(string $file): string => basename($file,'.sql'), $schemas);
+    usort($versions,'version_compare');
+    insertN189('extensions',['extension_id'=>100,'type'=>'file','element'=>'joomla','enabled'=>1,
+        'manifest_cache'=>json_encode(['version'=>(string)$core->version],JSON_THROW_ON_ERROR)]);
+    insertN189('schemas',['extension_id'=>100,'version_id'=>end($versions)]);
+    insertN189('extensions',['extension_id'=>101,'type'=>'component','element'=>'com_dpcalendar','enabled'=>1,
+        'manifest_cache'=>json_encode(['version'=>(string)$calendar->version],JSON_THROW_ON_ERROR)]);
+}
 function fixtureN189(int $eventCount = 1, int $owner = 189): void {
     global $db,$tables;
     foreach(array_reverse($tables) as $t){$db->setQuery('DELETE FROM #__'.$t)->execute();}
+    if ($GLOBALS['installedCandidate189']) {
+        seedContractMetadataN189();
+    }
     $eventIds=range(19003,19002+$eventCount);
     foreach($eventIds as $eventId){insertN189('dpcalendar_events',['id'=>$eventId,'title'=>'SYNTHETIC NATIVE CLEANUP','start_date'=>'2027-12-01 18:00:00','end_date'=>'2027-12-01 22:00:00','created_by'=>$owner,'catid'=>0,'capacity'=>10,'capacity_used'=>0]);}
     insertN189('dpcalendar_bookings',['id'=>19001,'uid'=>'SYNTHETIC-189','user_id'=>$owner,'state'=>3,'price'=>65*$eventCount,'currency'=>'EUR','payment_provider'=>'paypal-73','token'=>'SYNTHETIC-TOKEN','transaction_id'=>'SYNTHETICORDER189','book_date'=>'2026-10-01 10:00:00','country'=>0,'coupon_id'=>0,'name'=>'SYNTHETIC','email'=>'synthetic@example.invalid']);
@@ -532,7 +550,19 @@ if (in_array($suite,['payment-mail','free-checkout'],true)) {
 if ($suite==='free-checkout') { require __DIR__.'/free-checkout-mysql-fixture.php'; }
 if ($suite==='seat-release') { require __DIR__.'/seat-release-mysql-fixture.php'; }
 try {
+    if ($suite==='provider-install') {
+        $ddl=file_get_contents(JPATH_ADMINISTRATOR.'/components/com_copymypage/sql/payments.mysql.utf8.sql');
+        $statements=Joomla\CMS\Installer\Installer::splitSql($ddl);
+        foreach (array_filter($statements,static fn(string $sql): bool => trim($sql)!=='') as $statement) {
+            if (!preg_match('/CREATE TABLE IF NOT EXISTS \x60#__((?:copymypage_payment_attempts|copymypage_mail_outbox))\x60/i',$statement,$table)) {
+                throw new RuntimeException('Unexpected provider schema fixture statement.');
+            }
+            $db->setQuery($statement)->execute();
+            $created[]=$table[1];
+        }
+    }
     foreach($tables as $table){
+        if (in_array($table,$created,true)) { continue; }
         $db->getConnection()->query('CREATE TABLE `'.$prefix.$table.'` LIKE `'.$cfg->dbprefix.$table.'`');$created[]=$table;
     }
     [$app,$factory,$container,$actor]=nativeApp189($db);
@@ -541,6 +571,50 @@ try {
         case 'payment-mail': payments621(); return;
         case 'free-checkout': completeFreeCheckout621(); return;
         case 'seat-release': seatTask621(); return;
+        case 'provider-install':
+            require JPATH_ROOT.'/plugins/dpcalendarpay/copymypagepaypal/script.php';
+            $installer = new PlgDpcalendarpayCopymypagepaypalInstallerScript();
+            $blocked = $coreRoot189 === $testRoot189;
+            $schema = static fn(): array => [
+                $db->setQuery('SHOW CREATE TABLE #__copymypage_payment_attempts')->loadRow(),
+                $db->setQuery('SHOW CREATE TABLE #__copymypage_mail_outbox')->loadRow(),
+            ];
+            $beforeSchema = $schema();
+            $beforeData = snapshotN189();
+            $marker = JPATH_ROOT.'/.cmp-update-in-progress';
+            if (!$blocked) {
+                $markerFile = fopen($marker,'x');
+                if ($markerFile === false) {
+                    throw new RuntimeException('Unexpected fixture maintenance state.');
+                }
+                fclose($markerFile);
+            }
+            try {
+                if (!$blocked) {
+                    require_once JPATH_ADMINISTRATOR.'/components/com_copymypage/src/Service/PaymentSchema.php';
+                    Joomla\Component\CopyMyPage\Site\Service\PaymentIntegrationContract::assertEntry('provider_installer');
+                    try {
+                        Joomla\Component\CopyMyPage\Site\Service\PaymentIntegrationContract::assertEntry('outbox');
+                        $blockedDuringInstall=false;
+                    } catch (RuntimeException $error) {
+                        $blockedDuringInstall=str_contains($error->getMessage(),'update_in_progress');
+                    }
+                    verifyN189($blockedDuringInstall,'Planned update incorrectly admitted a non-installer entry.');
+                    (new Joomla\Component\CopyMyPage\Administrator\Service\PaymentSchema($db))->verify();
+                }
+                foreach (['install','update','discover_install'] as $phase) {
+                    verifyN189($installer->postflight($phase,null) === !$blocked, "Unexpected provider installer result for $phase.");
+                }
+                verifyN189($installer->postflight('uninstall',null), 'Uninstall must retain its prior behavior.');
+                verifyN189($schema()===$beforeSchema && snapshotN189()===$beforeData,
+                    'Provider installer altered synthetic existing schema or business data.');
+            } finally {
+                if (!$blocked) {
+                    unlink($marker);
+                }
+            }
+            echo 'RESULT provider installer: ',$GLOBALS['assertionsN189']," assertions; external calls: 0\n";
+            return;
         case 'vendor-block':
             schedulerFixtureN189();
             [$app,$factory,$container,$actor]=nativeApp189($db,true);
@@ -575,6 +649,19 @@ try {
         verifyN189($driver==='mysql' && $rejected && snapshotN189()===$before,'Original PDO rejection was not reproduced safely.');
         echo "PASS reproduced original mysqli-only rejection on real PDO MySQL; full rollback\n";
         return;
+    }
+
+    if ($installedCandidate189 && !isset($options['baseline']) && !isset($options['checkout-only'])) {
+        schedulerFixtureN189();
+        [$app,$factory,$container,$actor]=nativeApp189($db,true);
+        bootSchedulerTaskN189(true);
+        $db->setQuery("UPDATE #__schemas SET version_id='0.0.0' WHERE extension_id=100")->execute();
+        $before=snapshotN189(false);
+        verifyN189(!schedulerRunN189() && snapshotN189(false)===$before,
+            'Native task with stale Joomla schema changed business state.');
+        fixtureN189();
+        [$app,$factory,$container,$actor]=nativeApp189($db);
+        echo "PASS native task pauses on incomplete schema without changing business state\n";
     }
     verifyN189(taskN189()===0,'Native task failed.');
     verifyN189((int)$db->setQuery('SELECT COUNT(*) FROM #__dpcalendar_bookings')->loadResult()===0,'Native booking remains.');

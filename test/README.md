@@ -139,14 +139,35 @@ foreach ($cmpVersion in '6.2.0','6.2.1','6.2.2') {
 }
 & $cmpPhp @cmpIo @cmpNative "--core-root=$cmpLab" --suite=vendor-block
 & $cmpPhp @cmpIo @cmpNative "--core-root=$cmpLab" --suite=seat-release
-$env:CMP_WEBCRON_TEST_DIR = "$cmpWork/webcron"
-& $cmpPhp @cmpIo tools/hetzner-webcron/tests/operations-test.php
-& 'C:/Program Files/Git/bin/bash.exe' tools/hetzner-webcron/tests/wrapper-test.sh
 ```
 
-Die Vertragsmatrix führt keine DB- oder Netzoperationen aus. Sie arbeitet bei Fehlerproben mit temporären Kopien der tatsächlichen Quellen. Die native Matrix lädt mit `--installed-candidate` auch den CopyMyPage-Anwendungs- und Systemplugin-Code aus dem ausgewählten Baum. Sie schreibt nur in zufällig präfixierte synthetische Tabellen in der isolierten Testdatenbank. `--suite=vendor-block` prüft auf installiertem DPCalendar 11 die Ablehnung von nativer Löschung und Callback ohne Datenänderung sowie den inaktiven PayPal-Provider. `--suite=free-checkout` und `--suite=payment-mail` prüfen getrennt die kostenlose Bestellung und den eigenen Capture-/Mailpfad. `--suite=seat-release` führt den realen Sitzplatz-Task aus.
+Die gehärtete Vertragsmatrix benötigt die vollständige Generation 2. Sie prüft jede obligatorische Kataloggruppe und jeden Pflichtpfad, unvollständige Deployments, Laufzeitbestätigung und Pending-Evidenz. Für die isolierte Paketstrukturprüfung zusätzlich ausführen.
 
-Für reale Updates arbeitet [joomla-core-update-fixture.php](com_copymypage/joomla-core-update-fixture.php) auf einer frisch per Joomla-Installer in `$cmpWork/core-upgrade` installierten synthetischen Site. Sie braucht einen neu erzeugten Präfix `cmpup` plus acht Hexzeichen und abschließenden Unterstrich, die getrennte Testdatenbank, deaktiviertes Joomla-Mail und lokale Temp-/Log-/Sessionpfade. Keine realen Buchungs- oder Nutzerbestände kopieren. Für den Aufruf `session.save_path` auf `$cmpWork/core-upgrade/tmp` setzen. Den qualifizierten CopyMyPage-Quellstand in diesen Baum übernehmen. Für jedes verifizierte Joomla-Updatepaket `--phase=extract --package=… --sha256=…`, danach `--phase=finalise` und `--phase=inspect` ausführen. Die Extraktion und SQL-Finalisierung nutzen native Joomla-Methoden. Für DPCalendar-ZIPs `--phase=install-extension --package=… --sha256=…` und danach `--phase=inspect` ausführen. `--site` und `--runner` sind in allen Phasen Pflicht. Bei fehlgeschlagener Installation den Testzustand inklusive Wartungsmarker bis zur Diagnose erhalten.
+```powershell
+& $cmpPhp @cmpIo test/com_copymypage/webcron-packaging.php "--site=$cmpWork/core-6.2.2" "--private=$cmpWork/webcron"
+```
+
+Die Paketprüfung erstellt vier kurzlebige Test-ZIPs für die Manifestzuordnungen und vergleicht die Kandidatenbytes. Sie prüft den Paketinhalt für die betroffenen Pfade und löscht die Test-ZIPs. Die Testmatrix und die Paketprüfung führen keine DB- oder Netzoperationen aus. Sie arbeitet bei Fehlerproben mit temporären Kopien der tatsächlichen Quellen. Die native Matrix lädt mit `--installed-candidate` auch den CopyMyPage-Anwendungs- und Systemplugin-Code aus dem ausgewählten Baum. Sie schreibt nur in zufällig präfixierte synthetische Tabellen in der isolierten Testdatenbank. `--suite=vendor-block` prüft auf installiertem DPCalendar 11 die Ablehnung von nativer Löschung und Callback ohne Datenänderung sowie den inaktiven PayPal-Provider. `--suite=free-checkout` und `--suite=payment-mail` prüfen getrennt die kostenlose Bestellung und den eigenen Capture-/Mailpfad. `--suite=seat-release` führt den realen Sitzplatz-Task aus.
+
+Ergänzende Provider-Installer-Probe je DB-Treiber. Der 10.12.4-Stand muss unter der CMP-Wartungsmarke vor der Aktivierung qualifizieren. Der 11.0.0-Stand muss die drei Installationspfade ohne Schema- oder Datenänderungen ablehnen. Der Treiber nutzt Installations-Postflight und die echte additive Zahlungs-SQL mit synthetischen Tabellen.
+
+```powershell
+foreach ($cmpDriver in 'mysqli','mysql') {
+    & $cmpPhp @cmpIo @cmpNative "--core-root=$cmpWork/core-6.2.2" "--driver=$cmpDriver" --suite=provider-install
+    & $cmpPhp @cmpIo @cmpNative "--core-root=$cmpLab" "--driver=$cmpDriver" --suite=provider-install
+}
+```
+
+Für reale Updates arbeitet [joomla-core-update-fixture.php](com_copymypage/joomla-core-update-fixture.php) auf einer frisch in `$cmpWork/core-upgrade` oder `core-upgrade-phase2-<8 Hexzeichen>` aufgebauten synthetischen Site. Sie braucht einen neu erzeugten Präfix `cmpup` plus acht Hexzeichen und abschließenden Unterstrich, die getrennte Testdatenbank, deaktiviertes Joomla-Mail und lokale Temp-/Log-/Sessionpfade. Keine realen Buchungs- oder Nutzerbestände kopieren. Für den Aufruf `session.save_path` auf `$cmpWork/core-upgrade/tmp` setzen. Den qualifizierten CopyMyPage-Quellstand in diesen Baum übernehmen. Für jedes verifizierte Joomla-Updatepaket `--phase=extract --package=… --sha256=…`, danach `--phase=finalise` und `--phase=inspect` ausführen. Die Extraktion und SQL-Finalisierung nutzen native Joomla-Methoden. Für DPCalendar-ZIPs `--phase=install-extension --package=… --sha256=…` und danach `--phase=inspect` ausführen. `--site` und `--runner` sind in allen Phasen Pflicht. Bei fehlgeschlagener Installation den Testzustand inklusive Wartungsmarker bis zur Diagnose erhalten.
+
+Für die Generation-2-Messung wurden die vorhandenen Betriebs- und Wrapper-Tests als temporäre Kopien unter `$cmpWork/phase2-operations` ausgeführt. Die PHP-Kopie nutzt die ursprüngliche `cron-config.json.example` aus `tools/hetzner-webcron/` und prüft Integritätsmanifest und 16 Pflichtgruppen anstelle des früheren Minimal-Katalogs. Die Shell-Kopie antwortet im PHP-Double auf `config-shell-v2`. Das Wrapper-Skript selbst kommt unverändert aus dem Kandidatenverzeichnis.
+
+```powershell
+$env:CMP_WEBCRON_TEST_DIR = "$cmpWork/webcron"
+$env:TMPDIR = '/c/wamp/www/joomla6_test/tmp'
+& $cmpPhp @cmpIo "$cmpWork/phase2-operations/operations-test.php"
+& 'C:/Program Files/Git/bin/bash.exe' "$cmpWork/phase2-operations/wrapper-test.sh"
+```
 
 Bei kompatiblen Ständen wird `healthy` erwartet. Eine offene Joomla-Installation wird als `maintenance` mit abweichender registrierter Version sichtbar. Der Major-Update-Gegenlauf kann erwartetes `degraded` liefern. Die erwarteten Zulassungen sind pro Routine zu prüfen. Dieses Verfahren aktualisiert keine freigegebenen Profile. Der Linux-Test benötigt echtes Linux und verwendet bei gesetztem `CMP_WEBCRON_TEST_DIR` den angegebenen Kandidaten. Der Bash-Wrapper-Test mit Doubles prüft Argumente, Exitcodes und Protokollierung.
 

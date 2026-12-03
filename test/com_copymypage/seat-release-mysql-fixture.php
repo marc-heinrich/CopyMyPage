@@ -10,11 +10,17 @@ function seatTask621(): void
 {
     global $db,$app,$container,$options;
     [, , , $dispatcher]=checkoutEnvironment189();
-    require_once dirname(__DIR__,2).'/tools/hetzner-webcron/scheduler-central.php';
     $path='plugins/task/copymypage/src/Extension/CopyMyPage.php';
     $taskPlugin=$options['seat-task-plugin'] ?? JPATH_ROOT.'/'.$path;
     $actual=is_file($taskPlugin) ? hash_file('sha256',$taskPlugin) : false;
-    verifyN189(in_array($actual,sourceGuards()[$path],true),'Exact qualified task plugin revision');
+    if ($GLOBALS['installedCandidate189']) {
+        $manifest=Joomla\Component\CopyMyPage\Site\Service\IntegrationSourceProfiles::integrity(JPATH_ROOT);
+        verifyN189(is_string($actual) && $actual===$manifest['observations'][$path],
+            'Exact task plugin from qualified application generation');
+    } else {
+        require_once dirname(__DIR__,2).'/tools/hetzner-webcron/scheduler-central.php';
+        verifyN189(in_array($actual,sourceGuards()[$path],true),'Exact qualified task plugin revision');
+    }
     require $taskPlugin;
     $plugin=new Joomla\Plugin\Task\CopyMyPage\Extension\CopyMyPage(['name'=>'copymypage','type'=>'task'],
         $container->get(PaymentReconciliationService::class),null,null,$container->get(ReservationCleanupService::class));

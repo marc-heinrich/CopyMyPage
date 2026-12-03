@@ -229,7 +229,35 @@ function checkoutSchedulerMatrix189(): void {
         $db->setQuery('UPDATE #__scheduler_tasks SET next_execution=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 MINUTE)')->execute();
         $runner=new Joomla\Plugin\System\Schedulerunner\Extension\ScheduleRunner($dispatcher,['name'=>'schedulerunner','type'=>'system']);$runner->setApplication($app);
         $notification=new Joomla\Plugin\System\TaskNotification\Extension\TaskNotification($dispatcher,['name'=>'tasknotification','type'=>'system']);$notification->setApplication($app);$notification->setDatabase($db);$dispatcher->addSubscriber($notification);
-        if($entry==='lazy'){$runner->runLazyCron(new Joomla\Event\Event('onAjaxRunSchedulerLazy'));}
+
+        if ($entry === 'webcron' && $GLOBALS['installedCandidate189']) {
+            $system = new Joomla\Plugin\System\CopyMyPage\Extension\CopyMyPage(['name'=>'copymypage','type'=>'system']);
+            $system->setApplication($app);
+            $dispatcher->addSubscriber($system);
+            $dispatcher->addSubscriber($runner);
+            $app->getInput()->set('hash','SYNTHETIC-WEBCRON');
+            $app->getInput()->set('id',(int)$db->setQuery('SELECT id FROM #__scheduler_tasks')->loadResult());
+            $before = snapshotN189();
+            $_SERVER['HTTP_X_CMP_CRON_GENERATION'] = str_repeat('0',64);
+            try {
+                $dispatcher->dispatch('onAjaxRunSchedulerWebcron', new Joomla\Event\Event('onAjaxRunSchedulerWebcron'));
+                $mismatch = false;
+            } catch (RuntimeException $error) {
+                $mismatch = str_contains($error->getMessage(), 'runner_site_generation_mismatch');
+            }
+            verifyN189($mismatch && snapshotN189()===$before,
+                'Web generation mismatch reached the native task or changed state.');
+            $_SERVER['HTTP_X_CMP_CRON_GENERATION'] = hash_file('sha256', JPATH_ROOT.'/components/com_copymypage/src/Service/integration-integrity.json');
+            try {
+                $dispatcher->dispatch('onAjaxRunSchedulerWebcron', new Joomla\Event\Event('onAjaxRunSchedulerWebcron'));
+                $headers = array_column($app->getHeaders(),'value','name');
+                verifyN189(($headers['X-CMP-Cron-Generation'] ?? null) === $_SERVER['HTTP_X_CMP_CRON_GENERATION'],
+                    'Web admission did not acknowledge the verified generation.');
+            } finally {
+                unset($_SERVER['HTTP_X_CMP_CRON_GENERATION']);
+            }
+        }
+        elseif($entry==='lazy'){$runner->runLazyCron(new Joomla\Event\Event('onAjaxRunSchedulerLazy'));}
         else{$app->getInput()->set('hash','SYNTHETIC-WEBCRON');$app->getInput()->set('id',(int)$db->setQuery("SELECT id FROM #__scheduler_tasks WHERE type='plg_task_dpcalendar_booking_deletions'")->loadResult());$runner->runWebCron(new Joomla\Event\Event('onAjaxRunSchedulerWebcron'));}
         verifyN189((int)$db->setQuery('SELECT times_executed FROM #__scheduler_tasks')->loadResult()===1 && (int)$db->setQuery('SELECT last_exit_code FROM #__scheduler_tasks')->loadResult()===0 && $db->setQuery('SELECT locked FROM #__scheduler_tasks')->loadResult()===null,'Regular scheduler entry did not run/unlock task: '.$entry);
         verifyN189((int)$db->setQuery('SELECT COUNT(*) FROM #__dpcalendar_bookings')->loadResult()===0 && (int)$db->setQuery('SELECT COUNT(*) FROM #__copymypage_event_seats WHERE status=0')->loadResult()===15,'Regular scheduler did not release: '.$entry);

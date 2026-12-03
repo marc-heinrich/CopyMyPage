@@ -1,6 +1,6 @@
 # Webcron- und Integrationsverträge
 
-Stand 1. Dezember 2026. Entwurf und Testkandidat für CopyMyPage dev0.0.28. Die Betriebsdokumentation des bisherigen Runners und die Anleitung für dessen produktiven Einsatz gelten bis zur gesonderten Freigabe weiter.
+Stand 3. Dezember 2026. Isolierter Testkandidat für CopyMyPage dev0.0.29. Die Betriebsdokumentation des bisherigen Runners und die Anleitung für dessen produktiven Einsatz gelten bis zur gesonderten Freigabe weiter.
 
 ## Ursache und Checkout-Befund
 
@@ -67,7 +67,7 @@ Die meisten Altprüfungen bleiben als Sicherheitsverträge erhalten. Vier Joomla
 
 Der Katalog erlaubt Standardroutinen ausdrücklich. Neue Routinen und neue semantische Vendor-Quellen werden erst nach Prüfung ihrer fachlichen Grenzen aufnehmbar. Die bestehende Freigabe für native Löschung kontrolliert weiterhin den aus Taskdefinition, Eigentümer, Parametern und Zeitregeln gebildeten Hash. Änderung einer genehmigten Definition wird als Integritätsproblem behandelt. Konfigurationshash, native Zähler und Ausführungshistorie bleiben eigenständige Prüfungen.
 
-Normalisierung verwirft freie PHP-Leerraumtokens und gewöhnliche Kommentare. PHPDoc, Stringinhalt, eingebettete Ausgabe und andere Tokens bleiben vollständig signifikant. Bei `__LINE__` und `__halt_compiler()` gilt die bytegenaue Prüfung. Die Kataloge sind überprüfte Berechtigungsdaten und gehören mit dem jeweiligen Code in denselben kontrollierten Deployment-Schritt. Den Vergleichscode in Anwendung und Runner aus derselben Datei bereitstellen und die Bytegleichheit vor Auslieferung prüfen. Quellenherkunft und Paketprüfung bleiben eigenständige Nachweise. Automatisierte Tests können Unterschiede aufzeigen, erteilen aber keine neue Zulassung.
+Die Normalisierung prüft zuerst die PHP-Syntax. Der Fingerabdruck verwendet anschließend die kontextunabhängige PHP-Tokenklassifikation und verwirft freie PHP-Leerraumtokens und gewöhnliche Kommentare. PHPDoc, Stringinhalt, eingebettete Ausgabe und andere Tokens bleiben vollständig signifikant. Bei `__LINE__` und `__halt_compiler()` gilt die bytegenaue Prüfung. Die Kataloge sind überprüfte Berechtigungsdaten und gehören mit dem jeweiligen Code in denselben kontrollierten Deployment-Schritt. Den Vergleichscode in Anwendung und Runner aus derselben Datei bereitstellen und die Bytegleichheit vor Auslieferung prüfen. Quellenherkunft und Paketprüfung bleiben eigenständige Nachweise. Automatisierte Tests können Unterschiede aufzeigen, erteilen aber keine neue Zulassung.
 
 | Zustand | Verhalten |
 | --- | --- |
@@ -81,6 +81,31 @@ Neue Kompatibilitäts- und Zustandsereignisse landen im privaten Operationslog. 
 
 Der lesende Preflight liefert den Betriebszustand im JSON-Feld `state`. Ein Exitcode 0 bestätigt dabei die Erstellung der Inventur. Bei automatisierter Abnahme daher auch `state`, `pending_request` und die nativen Sperren auswerten.
 
+## Phase 2 · Strukturvertrag und Integrität
+
+Beide Generation-2-Kataloge haben genau `schema: 2` und `contracts`. Der gemeinsame PHP-Leser bestimmt Katalognamen, Prüfgruppen und Pflichtpfade. Er validiert alle Gruppen vor jeder Zulassung. Jede Variante einer Gruppe muss ein vollständiges SHA-256-Tupel sein. Doppelte JSON-Schlüssel, doppelte Tupel, unbekannte Gruppen und Pfade, falsche Typen und leere Prüfmengen sperren die Zulassung. Eine deklarative Vendor-Revision kann nach Prüfung ein ganzes Tupel hinzufügen oder ersetzen. Die PHP-Strukturgeneration bleibt dabei gleich.
+
+Jede Anwendungszeile setzt Dateiintegrität, strukturelle Katalogvalidität und den aktuellen registrierten Joomla-Schemastand voraus. Die Zuordnung ist in `IntegrationSourceProfiles::ENTRIES` festgelegt.
+
+| Eintrittspunkt | Zusätzliche Pflichtverträge |
+| --- | --- |
+| Kostenloser Checkout und Finalisierung | `booking_mail`, `joomla_mail`, `mail_transport`, `outbox_transport` |
+| Eigener Checkout, Start, Capture und administrative Vorbereitung | `booking_mail`, `joomla_mail`, `mail_transport`, `owned_provider` |
+| Eigener Provider-Bootstrap | `owned_provider` vor Instanziierung der Vendor-Unterklasse |
+| Verwalteter nativer Zahlungsstart und Callback | `native_payment`, `booking_mail`, `joomla_mail`, `mail_transport` |
+| Persistierter Outbox-Job | `outbox_transport` vor Lease und Transport |
+| Provider-Postflight | `booking_mail`, `joomla_mail`, `mail_transport`, `owned_provider` vor Schema-Setup |
+| Automatische native Löschung / manuelle Modelllöschung | `native_deletion` und bei Scheduler-Aufruf zusätzlich `native_deletion_task` |
+| Manuelle beleggebundene Freigabe | `native_deletion` und `native_payment` vor Providerabfrage |
+| Sitzfreigabe | Konsistenter registrierter DPCalendar-Stand und CopyMyPage-Quellen. Der Pfad setzt kein kompatibles DPCalendar-Buchungs- oder Zahlungsprofil voraus. |
+| Kombinierter Recovery-Task | `booking_mail`, `joomla_mail`, `mail_transport`, `outbox_transport`. Zentral ist bei vorgeschriebenem Ledger-Opt-in auch `owned_provider` erforderlich. Der direkte GET-only-Ledgerpfad prüft `owned_provider` und `booking_mail`. |
+
+`integration-integrity.json` bindet die gemeinsam auszuliefernden CopyMyPage-Dateien bytegenau. `runner-integrity.json` bindet die fünf privaten Code-/Wrapperdateien und den SHA-256 des Site-Manifests. Die Manifeste enthalten keinen eigenen Hash. Die Kopien des Profilvergleichs sind bytegleich. Die Kataloge werden unabhängig von den Code-Manifesten strukturell validiert. Der Runner erfasst ihre tatsächlichen Bytes im Dispatch-Nachweis. Manifeste und Kataloge sind vertrauenswürdige Betriebsdaten. Der Schutz setzt kontrollierte Schreibrechte und geprüfte Deploymentquellen voraus.
+
+Der private Wrapper nutzt `config-shell-v2`. Der frühe Runner-Bootstrap prüft die PHP-Abhängigkeiten vor dem Laden. Der authentifizierte zentrale Webcron-Aufruf liefert die erwartete Site-Generation über `X-CMP-Cron-Generation`. Ein hoch priorisierter Listener prüft im Webprozess Schema und Installation und bestätigt diese Generation vor dem nativen Joomla-Listener. Fehlende, mehrdeutige oder abweichende Bestätigung hält die Anfrage in Pending. Joomla behält Authentifizierung, Ausführung und Historie. Direkte native oder Lazy-Aufrufe ohne Runner-Header bleiben möglich, wobei die verwalteten Fachpfade ihre eigenen Guards durchlaufen.
+
+Die Bestätigung belegt die ausgeführte Guard-Schnittstelle, die beobachteten Metadaten und den verifizierten Diskstand. Bereits geladenes PHP außerhalb dieser Guard-Schnittstelle kann trotz passender Disk-Hashes alten Code ausführen. Unkoordinierte automatische Updates können zwischen Guard und Aktion beginnen. Bei Altcode ohne Listener ist der fehlende Bestätigungsheader erst nach dem Request erkennbar. Kontrollierte Updates benötigen eine Triggersperre, das Auslaufen aktiver Requests und nach lokalem Hostingverfahren neu geladene Web-PHP-Worker. PHP-SAPI- und Linux-Zielabnahme bleiben gesondert.
+
 ## Updates, Migration und Rückfall
 
 Vor geplanter Aktualisierung die eigene `.cmp-update-in-progress`-Markierung setzen, neue Cronläufe suspendieren, laufende Task-Ausführung und Locks auslaufen lassen und Pending offen klären. Joomla hinterlässt während einer nativen Webaktualisierung `administrator/components/com_joomlaupdate/update.php`. Der Kandidat prüft diesen Marker, die in der Datenbank registrierten Versionen und das jüngste Joomla-MySQL-Schema. Betroffene Quellstände werden vor dem Dispatch erneut geprüft. Bei Abweichung nach einem Request bleibt Pending auch dann bestehen, wenn bereits ein Historieneintrag vorliegt. Die Anwendungsprüfung vergleicht zusätzlich die im Prozess geladene Joomla-Version mit dem Manifest auf Disk.
@@ -91,5 +116,11 @@ Eine Disk-Prüfung kann bereits im Webprozess geladene PHP-Klassen, einen noch n
 2. Unter Wartungsmarke den Kandidaten nach individueller Freigabe in die vorgesehenen Verzeichnisse übernehmen. Beide Kataloge zusammen mit dem passenden Code mit kontrollierten Rechten bereitstellen. Native Löschung und Payment-Recovery separat anhand der bestehenden Opt-in- und Abnahmebedingungen behandeln.
 3. Vor dem ersten Scheduler-Trigger Preflight, native Sperren, Exklusivität und die Versions-/Schema-Evidenz prüfen. Provider und tatsächliche SMTP-Zustellung sind getrennte Abnahmen. Einen harmlosen nativen Task einzeln beobachten und ein vollständig zuordenbares natives Log prüfen. Heartbeat und Zustandswechsel sowie ausbleibende Läufe über den betriebsseitigen Monitor prüfen.
 4. Bei Rückfall zum letzten gemeinsam qualifizierten Stand zurückkehren. Bei unbekannter Joomla-Version kann der ursprüngliche globale Guard erneut blockieren. In diesem Fall den alten Runner suspendiert halten. Pending-Datei, bestehende Logs und Lock-Inode erhalten. Eine DB-/Vendor-Rückstufung braucht eigene Sicherung und Freigabe.
+
+Für den kontrollierten Dateiaustausch die vollständige Generation in einem separaten Stagingbereich vorbereiten und beide Manifeste, beide Kataloge, die Kopien des Profilvergleichs und die vorgesehenen Zielpfade verifizieren. Den stabilen Laufzeitordner mit Lock, Pending und Logs erhalten. Bei einem dateiweisen Austausch die Triggersperre und den Marker bis nach vollständiger Verifikation und Web-PHP-Neuladung halten. Ein Umbenennen je Datei ist kein atomarer Gesamtwechsel. Bei Abbruch unter der Sperre den vollständigen geprüften vorherigen Dateisatz wiederherstellen oder die kontrollierte Aktivierung beenden.
+
+Das Komponentenmanifest nimmt Site-Katalog und Site-Integritätsmanifest unter `site/src/Service/` über die deklarierte Quellstruktur auf. System- und Taskklassen liegen in den jeweiligen Plugin-`src`-Ordnern. Das Provider-Plugin liefert `services/provider.php`, `src/` und den über `<scriptfile>` deklarierten Installer. Der private Runner benötigt `source-profiles.json` und `runner-integrity.json` zusammen mit den privaten Skripten. Auf FCV ist das private Verzeichnis `/usr/home/fernbr/private/copymypage-cron`, der Joomla-Webroot `/usr/www/users/fernbr`. Der [Phase-2-Testindex](../../test/milestones/dev0.0.29.md) enthält das Zielinventar und die Prüfergebnisse.
+
+Die Paketdatei listet das Provider-Unterpaket derzeit vor System- und Taskplugin. Vor einer Paketübernahme muss der Provider nach der Komponente und diesen beiden Plugins installiert werden. Die vorhandene Paketdefinition wurde für Phase 2 nur gelesen. Während der kontrollierten CMP-Wartungsmarke darf der vollständig qualifizierte Provider-Postflight das additive Schema prüfen. Ein nativer Joomla-Core-Update-Marker und eine unvollständige Generation sperren auch diesen Einstieg.
 
 Für kompatible Updates mit vertrauten Verträgen fällt die manuelle Anpassung der Versionsliste weg. Bei einer echten Änderung bleibt die fachliche Requalifizierung des betroffenen Vertrags, die Prüfung der Herkunft und eine deklarative Katalogänderung. Weitere operative Risiken und aktuelle Testergebnisse stehen in der Testübersicht.
