@@ -3618,6 +3618,13 @@ body.is-small .cmp-ticket-steps .dp-steps__separator {
     list-style: none;
 }
 
+/* Hide only direct contents: UIkit temporarily wraps them while animating. */
+@media (scripting: enabled) {
+    .cmp-ticket-selection__accordion > .cmp-ticket-selection-event:not(.uk-open) > .cmp-ticket-selection-event__content {
+        display: none;
+    }
+}
+
 .cmp-ticket-selection__actions {
     display: flex;
     justify-content: flex-end;

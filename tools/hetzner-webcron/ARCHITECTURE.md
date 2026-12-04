@@ -1,5 +1,7 @@
 # Webcron- und Integrationsverträge
 
+**Historischer Phase-2-Entwurf.** Die aktuelle Betriebsanleitung beschreibt den schlanken nativen Webcron aus #194. [Aktuelle Betriebsanleitung](README.md#aktuelle-betriebsanleitung-für-den-nativen-webcron)
+
 Stand 3. Dezember 2026. Isolierter Testkandidat für CopyMyPage dev0.0.29. Die Betriebsdokumentation des bisherigen Runners und die Anleitung für dessen produktiven Einsatz gelten bis zur gesonderten Freigabe weiter.
 
 ## Ursache und Checkout-Befund

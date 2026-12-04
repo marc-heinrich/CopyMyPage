@@ -1,5 +1,21 @@
 # CopyMyPage: zentraler Hetzner-Web-Cron
 
+## Aktuelle Betriebsanleitung für den nativen Webcron
+
+`webcron.php` ist der in DEV übernommene Wrapper aus #194. Er ruft Joomla über HTTPS ohne Task-ID auf. Joomla entscheidet über Fälligkeit und Ausführung. Die native Task-Historie enthält das Ergebnis der Routine. [Meilenstein dev0.0.29](../../test/milestones/dev0.0.29.md) · [Issue #194](https://github.com/marc-heinrich/CopyMyPage/issues/194)
+
+1. Alt-Cron pausieren und laufende Requests abwarten. Die alte `pending-request.json` und eine gegebenenfalls vorhandene `webcron.pending` samt Historie erhalten. Vor der Umschaltung offene Requests über Joomla-Lock, Historie und fachlichen Zustand klären.
+2. `webcron.php` außerhalb des Webroots in einem privaten, für das Cronkonto schreibbaren Verzeichnis ablegen. Dort die PHP-Konfiguration `webcron.config.php` mit einem Rückgabearray erstellen. `url` ist die bestätigte HTTPS-URL der Joomla-`index.php`, `key` der Joomla-Webcron-Schlüssel und `joomla_root` der absolute lokale Pfad genau dieser Joomla-Installation. `requests` und `timeout` sind optional. Standardwerte sind vier Einzelaufrufe und je 45 Sekunden. PHP CLI benötigt cURL und mysqli. Konfiguration und Betriebsdateien bleiben privat.
+3. Joomla-Webcron aktivieren, Lazy Scheduler deaktivieren und die Systemplugins `schedulerunner`, `tasknotification` und `copymypage` prüfen. Fällige Systemtasks und die CopyMyPage-Sitzfreigabe in Joomla konfigurieren. Die native DPCalendar-Löschroutine braucht ihre fachliche Freigabe und eine bestätigte Taskdefinition nach #189. Historische Zahlungsroutinen bleiben deaktiviert. Routinemailerfolge in der Taskkonfiguration ausschalten. [Issue #189](https://github.com/marc-heinrich/CopyMyPage/issues/189)
+4. Bis zur Freigabe `webcron.pause` setzen. Danach für den freigegebenen Takt den privaten CLI-Aufruf `php /absoluter/privater/pfad/webcron.php` verwenden. Fällige Routine, Exitcode und nächsten Termin in der Joomla-Historie kontrollieren. Ein HTTP-Erfolg bestätigt den Aufruf.
+5. Bei unbestätigter Anfrage stoppt `webcron.pending` weitere Läufe. Den Status der ursprünglichen Anfrage fachlich klären und die Wiederaufnahme dann ausdrücklich entscheiden. Für einen Rückfall den neuen Cron pausieren, laufende Requests und Pending-Zustände klären und das zuvor bestätigte Profil samt Sicherungen wiederherstellen. Genau einen Scheduler-Trigger freigeben.
+
+Die drei Programme `hetzner-webcron.sh`, `scheduler-central.php` und `cron-operations.php` sind **historischer Altstand**. Die folgenden Beispiele und Prüfprogramme dokumentieren diesen früheren Betriebsvertrag.
+
+<details>
+<summary>Historische Betriebsanleitung und Prüfkommandos</summary>
+
+
 Private Betriebsprogramme für den regulären Joomla-Webcron: gemeinsame Sperre,
 begrenzte Task-Verarbeitung über HTTPS, native Erfolgskontrolle, Überwachung
 und Logrotation. Die Quellprogramme und allgemeinen Vorlagen gehören ins
@@ -275,3 +291,5 @@ Windows/Git Bash und der simulierte Wrapper-Test ersetzen diese Linux-Abnahme
 nicht. Erfolgreiche Fixtures ersetzen keinen freigegebenen echten Joomla-Webcronlauf
 mit Prüfung der nativen Historie und fachlichen Bindungen. Die Testprogramme werden
 nicht in das produktive Betriebsverzeichnis hochgeladen.
+
+</details>

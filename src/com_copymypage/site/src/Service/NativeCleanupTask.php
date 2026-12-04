@@ -14,7 +14,7 @@ class NativeCleanupTask extends \DigitalPeak\Plugin\Task\DPCalendar\Extension\DP
     public function deleteBookings(ExecuteTaskEvent $event): int
     {
         $db = $this->getDatabase();
-        $task = $db->setQuery('SELECT id,type,state,created_by,locked,params FROM #__scheduler_tasks WHERE id='
+        $task = $db->setQuery('SELECT id,type,state,created_by,locked,params,execution_rules,cron_rules FROM #__scheduler_tasks WHERE id='
             . $event->getTaskId())->loadObject();
         $subject = $event->getArgument('subject');
         if ($db !== Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class)
@@ -23,11 +23,27 @@ class NativeCleanupTask extends \DigitalPeak\Plugin\Task\DPCalendar\Extension\DP
             || $task->locked === null || $task->locked !== $subject->get('locked')
             || (int) $task->created_by !== (int) $subject->get('created_by')
             || (new Registry($event->getArgument('params')))->toArray() !== json_decode($task->params, true)) {
-            throw new \DomainException('Native cleanup requires the locked, unchanged Joomla scheduler task.');
+            $this->logTask('CMP native cleanup requires the locked, unchanged Joomla task.', 'error');
+            return Status::KNOCKOUT;
         }
         $user = $this->getUserFactory()->loadUserById((int) $task->created_by);
         if ((int) $user->id !== (int) $task->created_by || !Scheduler::isAuthorizedToRun($task, $user)) {
-            throw new \DomainException('The native cleanup task owner is no longer authorised to run the task.');
+            $this->logTask('CMP native cleanup task owner is no longer authorised.', 'error');
+            return Status::KNOCKOUT;
+        }
+        try {
+            PaymentIntegrationContract::assertEntry('native_deletion_task');
+        } catch (\RuntimeException $error) {
+            $this->logTask($error->getMessage(), 'error');
+            return Status::KNOCKOUT;
+        }
+        $approvalFile = JPATH_CONFIGURATION . '/.cmp-native-cleanup-approved';
+        $approved = is_file($approvalFile) ? trim((string) @file_get_contents($approvalFile)) : '';
+        $definition = hash('sha256', $task->created_by . '|' . $task->params . '|'
+            . $task->execution_rules . '|' . $task->cron_rules);
+        if (!hash_equals($task->id . ':' . $definition, $approved)) {
+            $this->logTask('CMP native cleanup task definition requires explicit approval.', 'error');
+            return Status::KNOCKOUT;
         }
         $cleanup = Factory::getContainer()->get(ReservationCleanupService::class);
         try {

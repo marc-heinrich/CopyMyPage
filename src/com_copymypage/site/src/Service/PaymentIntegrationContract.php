@@ -1,29 +1,124 @@
 <?php
+declare(strict_types=1);
+
 namespace Joomla\Component\CopyMyPage\Site\Service;
+
+use Joomla\CMS\Factory;
+use Joomla\CMS\Version;
+use Joomla\Database\DatabaseInterface;
 
 \defined('_JEXEC') or die;
 
-/** Fail closed until the public mail/native-save contract has been requalified after vendor updates. */
+/** Admission checks at the actual booking, payment, mail and deletion boundaries. */
 final class PaymentIntegrationContract
 {
-    private const QUALIFIED = [
-        'administrator/components/com_dpcalendar/src/Model/BookingModel.php' => '2b4da6d72935c5d6c002ccdb6d54086bb6ccf9d1da3aea4efc0e03d8c631ec37',
-        'administrator/components/com_dpcalendar/src/Mail/MustacheMailTemplate.php' => 'eac17e1dbd03e66c94b29306ded2d48304dc0f1e24482219402e910f42dc68f2',
-        'administrator/components/com_dpcalendar/src/Mail/NotificationMailTrait.php' => '2e316e60e91799b5fa4568dc8cbb7c8c6271c3210560f77eb140843d667d6292',
-        'administrator/components/com_dpcalendar/src/Booking/Stages/SendNewBookingMail.php' => 'e0687b9ff412157dca3ad96c15669c0601768a4a64e6200d3843b779812b60ae',
-        'administrator/components/com_dpcalendar/src/Booking/Stages/SendPaidBookingMail.php' => 'bc9155795fe06a8c5b95070c5a2ca1073c358af24dcab7bf305d5343ab48fe63',
-        'administrator/components/com_dpcalendar/src/Booking/Stages/SendNotificationMail.php' => '247da621fabb08456b5e46acc6e01abfd0ea3476022a868d41d2298945d22214',
-        'libraries/src/Mail/MailTemplate.php' => '18c3c48c4536987f814637de373a683d0332a7c1307b6f7d88bbd6153fb94e2b',
-        'libraries/src/Mail/Mail.php' => '089b380754fd1909501772ff8a3619502137ea87babe4bc7b117cdc787a5c7e9',
-        'libraries/vendor/phpmailer/phpmailer/src/PHPMailer.php' => '451486c23f7f82e822ddb0667237714d2ce265920c9ed9cf1128b4c5fc46b657',
-    ];
+    private const GENERATION = 2;
 
-    public static function assertQualified(): void
+    public static function assertQualified(?string $joomlaVersion = null): void
     {
-        foreach (self::QUALIFIED as $path => $expected) {
-            $file = JPATH_ROOT . '/' . $path;
-            if (!is_file($file) || !hash_equals($expected, hash_file('sha256', $file))) {
-                throw new \RuntimeException('CopyMyPage payment/mail integration must be requalified after the native update.');
+        self::assertEntry('finalization');
+    }
+
+    public static function assertEntry(string $entry): void
+    {
+        $root = realpath(JPATH_ROOT);
+        try {
+            if ($root === false) {
+                throw new \RuntimeException('site_root_unavailable');
+            }
+            $library = __DIR__ . '/IntegrationSourceProfiles.php';
+            if (!class_exists(IntegrationSourceProfiles::class, false)) {
+                if (!is_file($library)) {
+                    throw new \RuntimeException('profile_library_missing');
+                }
+                require_once $library;
+            }
+            if ((IntegrationSourceProfiles::GENERATION ?? null) !== self::GENERATION) {
+                throw new \RuntimeException('runtime_generation_mismatch');
+            }
+            $contracts = IntegrationSourceProfiles::ENTRIES[$entry] ?? throw new \RuntimeException('entry_unknown');
+            self::assertInstallation($root, $entry);
+            if ($entry === 'seat_release') {
+                return; // The service checks its own schema before touching carts.
+            }
+            $scoped = in_array($entry, [
+                'native_deletion_task', 'native_deletion', 'native_manual_release', 'native_payment',
+                'free_checkout', 'outbox',
+            ], true);
+            $observed = $scoped ? [] : IntegrationSourceProfiles::integrity($root)['observations'];
+            $registry = IntegrationSourceProfiles::SITE_CATALOG;
+            $catalog = IntegrationSourceProfiles::read($root, $registry);
+            if ($catalog === null) {
+                throw new \RuntimeException('profile_registry_unavailable:' . $registry);
+            }
+            $observed[$registry] = hash('sha256', $catalog);
+            foreach ($contracts as $contract) {
+                $result = IntegrationSourceProfiles::inspect($root, $registry, $contract, scopeOnly: $scoped);
+                if (($issue = $result['issue']) !== null) {
+                    throw new \RuntimeException($contract . ':' . $issue['invariant'] . ':' . $issue['file']);
+                }
+                foreach ($result['observations'] as $path => $digest) {
+                    if (isset($observed[$path]) && !hash_equals($observed[$path], $digest)) {
+                        throw new \RuntimeException('files_changed_during_check:' . $path);
+                    }
+                    $observed[$path] = $digest;
+                }
+            }
+            foreach ($observed as $path => $hash) {
+                $source = IntegrationSourceProfiles::read($root, $path);
+                if ($source === null || !hash_equals($hash, hash('sha256', $source))) {
+                    throw new \RuntimeException('files_changed_during_check:' . $path);
+                }
+            }
+            self::assertInstallation($root, $entry);
+        } catch (\Throwable $error) {
+            $reason = $error instanceof \UnexpectedValueException || get_class($error) === \RuntimeException::class
+                ? $error->getMessage() : 'runtime_check_failed';
+            // Database and parser errors can contain configuration, SQL or local data.
+            if (!preg_match('~^[A-Za-z0-9_/.:-]+$~D', $reason)) {
+                $reason = 'runtime_check_failed';
+            }
+            throw new \RuntimeException('CopyMyPage integration blocked [' . $entry . ']: ' . $reason);
+        }
+    }
+
+
+    private static function assertInstallation(string $root, string $entry): void
+    {
+        // Only the qualified installer may set up its additive schema during a planned rollout.
+        if (($marker = IntegrationSourceProfiles::updateMarker($root, $entry !== 'provider_installer')) !== null) {
+            throw new \RuntimeException('update_in_progress:' . $marker);
+        }
+        $joomla = 'administrator/manifests/files/joomla.xml';
+        $calendar = 'administrator/components/com_dpcalendar/dpcalendar.xml';
+        $version = IntegrationSourceProfiles::manifestVersion($root, $joomla);
+        if ($version === null || $version !== (\defined('JVERSION') ? JVERSION : (new Version())->getShortVersion())) {
+            throw new \RuntimeException('joomla_runtime_manifest_mismatch:' . $joomla);
+        }
+        try {
+            $db = Factory::getContainer()->get(DatabaseInterface::class);
+            $records = $db->setQuery("SELECT e.element,e.manifest_cache,s.version_id FROM #__extensions AS e "
+                . "LEFT JOIN #__schemas AS s USING(extension_id) WHERE "
+                . "(e.element='joomla' AND e.type='file') OR (e.element='com_dpcalendar' AND e.type='component')")->loadAssocList();
+        } catch (\Throwable) {
+            throw new \RuntimeException('database_metadata_unavailable');
+        }
+        $registered = [];
+        foreach ($records as $record) {
+            $registered[$record['element']][] = [
+                json_decode((string) $record['manifest_cache'], true)['version'] ?? null,
+                $record['version_id'],
+            ];
+        }
+        $schema = IntegrationSourceProfiles::coreSchema($root);
+        if ($schema === null || ($registered['joomla'] ?? []) !== [[$version, $schema]]) {
+            throw new \RuntimeException('core_schema_or_manifest_mismatch:' . $joomla);
+        }
+        if (!in_array($entry, ['outbox', 'central_webcron', 'seat_release'], true)) {
+            $vendorVersion = IntegrationSourceProfiles::manifestVersion($root, $calendar);
+            if ($vendorVersion === null || count($registered['com_dpcalendar'] ?? []) !== 1
+                || $registered['com_dpcalendar'][0][0] !== $vendorVersion) {
+                throw new \RuntimeException('dpcalendar_manifest_database_mismatch:' . $calendar);
             }
         }
     }

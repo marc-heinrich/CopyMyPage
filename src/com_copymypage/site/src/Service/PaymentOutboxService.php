@@ -164,6 +164,7 @@ final class PaymentOutboxService
         if ($bookingId < 1) {
             return $report;
         }
+        PaymentIntegrationContract::assertEntry('outbox');
         $expired = PaymentAttemptRepository::now();
         $query = $this->db->getQuery(true)->update('#__copymypage_mail_outbox')
             ->set("state = 'unknown'")->set("last_error = 'worker_interrupted'")->set('modified = :now')

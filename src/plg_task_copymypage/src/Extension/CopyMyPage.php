@@ -17,9 +17,11 @@ use Joomla\Component\CopyMyPage\Site\Service\PaymentReconciliationService;
 use Joomla\Component\CopyMyPage\Site\Service\ReservationCleanupService;
 use Joomla\Component\CopyMyPage\Site\Service\PaymentOutboxService;
 use Joomla\Component\CopyMyPage\Site\Service\PayPalPaymentService;
+use Joomla\Component\CopyMyPage\Site\Service\PayPalPaymentServiceProvider;
 use Joomla\Component\Scheduler\Administrator\Event\ExecuteTaskEvent;
 use Joomla\Component\Scheduler\Administrator\Task\Status;
 use Joomla\Component\Scheduler\Administrator\Traits\TaskPluginTrait;
+use Joomla\DI\Container;
 use Joomla\Event\SubscriberInterface;
 
 /**
@@ -59,7 +61,8 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
         private readonly PaymentReconciliationService $paymentReconciliation,
         private readonly ?PayPalPaymentService $ownedPayments = null,
         private readonly ?PaymentOutboxService $outbox = null,
-        private readonly ?ReservationCleanupService $reservations = null
+        private readonly ?ReservationCleanupService $reservations = null,
+        private readonly ?Container $legacyServices = null
     ) {
         parent::__construct($config);
     }
@@ -110,6 +113,7 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
         $dryRun         = (bool) ($params->dry_run ?? false);
 
         try {
+            \Joomla\Component\CopyMyPage\Site\Service\PaymentIntegrationContract::assertEntry('payment_recovery');
             $report = $this->paymentReconciliation->reconcilePending(
                 $timeoutMinutes,
                 $batchSize,
@@ -157,10 +161,12 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
         // Existing tasks have no opt-in and cannot start provider lookups or ledger mutations.
         if ((int) ($params->ledger_cleanup_enabled ?? 0) === 1) {
             try {
-                if ($this->ownedPayments === null) {
+                $this->legacyServices?->registerServiceProvider(new PayPalPaymentServiceProvider());
+                $ownedPayments = $this->ownedPayments ?? $this->legacyServices?->get(PayPalPaymentService::class);
+                if ($ownedPayments === null) {
                     throw new \RuntimeException('Owned payment cleanup is unavailable.');
                 }
-                $ledger = $this->ownedPayments->cleanupPending($timeoutMinutes, $batchSize, $dryRun);
+                $ledger = $ownedPayments->cleanupPending($timeoutMinutes, $batchSize, $dryRun);
                 $this->logTask('CopyMyPage ledger cleanup: ' . json_encode($ledger, JSON_THROW_ON_ERROR),
                     $ledger['errors'] > 0 ? 'error' : ($ledger['held'] > 0 ? 'warning' : 'info'));
                 $report['errors'] += $ledger['errors'];
@@ -173,10 +179,12 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
         // Independent opt-in: finalized attempts are deliberately absent from ledger cleanup.
         if ((int) ($params->outbox_recovery_enabled ?? 0) === 1) {
             try {
-                if ($this->outbox === null) {
+                $this->legacyServices?->registerServiceProvider(new PayPalPaymentServiceProvider());
+                $outbox = $this->outbox ?? $this->legacyServices?->get(PaymentOutboxService::class);
+                if ($outbox === null) {
                     throw new \RuntimeException('Outbox recovery is unavailable.');
                 }
-                $outbox = $this->outbox->recoverPending((int) ($params->outbox_batch_size ?? 5), $dryRun);
+                $outbox = $outbox->recoverPending((int) ($params->outbox_batch_size ?? 5), $dryRun);
                 $failed = $outbox['errors'] + $outbox['retryable'];
                 $this->logTask(
                     'CopyMyPage outbox recovery: ' . json_encode($outbox, JSON_THROW_ON_ERROR),

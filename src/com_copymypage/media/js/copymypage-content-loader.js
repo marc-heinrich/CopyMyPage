@@ -161,6 +161,21 @@ window.CopyMyPageContentLoader = window.CopyMyPageContentLoader || {};
             throw new ContentLoaderError('invalid-response-url', 'The response URL is invalid.');
         }
 
+        // Template contents are outside the regular descendant tree.
+        const fragmentRoots = [root];
+
+        while (fragmentRoots.length > 0) {
+            const fragmentRoot = fragmentRoots.pop();
+
+            fragmentRoot.querySelectorAll('*').forEach((element) => {
+                if (element.namespaceURI === 'http://www.w3.org/2000/svg') {
+                    element.remove();
+                } else if (element.localName === 'template' && element.content) {
+                    fragmentRoots.push(element.content);
+                }
+            });
+        }
+
         root.querySelectorAll(activeMarkupSelector).forEach((element) => element.remove());
 
         root.querySelectorAll('*').forEach((element) => {

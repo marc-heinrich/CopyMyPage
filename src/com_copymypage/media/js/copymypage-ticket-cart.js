@@ -993,6 +993,20 @@
                 return;
             }
 
+            const accordionTitle = target.closest('.uk-accordion-title');
+
+            // Keep native event links as a fallback until UIkit owns the accordion.
+            if (accordionTitle instanceof HTMLAnchorElement
+                && accordionTitle.parentElement?.matches(config.selectors.event)
+                && event.button === 0
+                && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
+                && typeof window.UIkit?.getComponent === 'function'
+                && window.UIkit.getComponent(accordionTitle.parentElement.parentElement, 'accordion')) {
+                event.preventDefault();
+
+                return;
+            }
+
             const decrement = target.closest(config.selectors.quantityDecrement);
             const increment = target.closest(config.selectors.quantityIncrement);
 

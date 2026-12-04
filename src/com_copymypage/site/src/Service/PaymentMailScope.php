@@ -19,12 +19,12 @@ final class PaymentMailScope
     }
 
     /** @return array{result: mixed, messages: array, bookingId: int} */
-    public static function run(int $bookingId, int $ownerId, bool $collect, callable $operation): array
+    public static function run(int $bookingId, int $ownerId, bool $collect, callable $operation, bool $nativeCheckout = false): array
     {
         if (self::$active !== null || $bookingId < 0 || $ownerId < 0) {
             throw new \LogicException('Invalid or nested booking mail scope.');
         }
-        PaymentIntegrationContract::assertQualified();
+        PaymentIntegrationContract::assertEntry($nativeCheckout ? 'free_checkout' : 'finalization');
         $dispatcher = Factory::getApplication()->getDispatcher();
         $listener = [self::class, 'beforeRendering'];
         if ($dispatcher->hasListener($listener, 'onMailBeforeRendering')) {

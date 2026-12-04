@@ -34,6 +34,7 @@ final class ReservationCleanupService
      */
     public function run(int $minutes = 60, int $batchSize = 50, bool $dryRun = true, int $maxSeconds = 20): array
     {
+        PaymentIntegrationContract::assertEntry('seat_release');
         $report = ['scanned' => 0, 'released' => 0, 'wouldRelease' => 0, 'held' => 0,
             'errors' => 0, 'busy' => false, 'dryRun' => $dryRun, 'decisions' => []];
         $batchSize = max(1, min(500, $batchSize));
@@ -261,6 +262,7 @@ final class ReservationCleanupService
             || !preg_match('/^[A-Za-z0-9._-]{1,80}$/D', $caseReference) || !$this->nativeReservations->hasSchema()) {
             throw new \DomainException('An active administrator and an audit case reference are required.');
         }
+        PaymentIntegrationContract::assertEntry('native_manual_release');
         // An audit insert must roll back with the release; never accept nontransactional tables.
         $tables = array_map(fn(string $table): string => $this->db->quote($this->db->getPrefix() . $table),
             ['copymypage_ticket_carts', 'copymypage_ticket_cart_items', 'dpcalendar_events',
@@ -427,7 +429,7 @@ final class ReservationCleanupService
     {
         $selection = $this->nativeTaskSelection;
         if ($selection === null) { throw new ReservationCleanupReviewException('cleanup_criteria_missing'); }
-        $task = $this->db->setQuery('SELECT id,type,state,created_by,locked,params FROM #__scheduler_tasks WHERE id = '
+        $task = $this->db->setQuery('SELECT id,type,state,created_by,locked,params,execution_rules,cron_rules FROM #__scheduler_tasks WHERE id = '
             . $selection['id'] . ' FOR UPDATE')->loadObject();
         if (!$task || (array) $task !== $selection['record']) {
             throw new ReservationCleanupReviewException('cleanup_task_changed');
@@ -548,6 +550,7 @@ final class ReservationCleanupService
         if (!$automatic && ($bookingId < 1 || !$this->nativeReservations->protectsBooking($bookingId))) { return (bool) $nativeDelete(); }
         if ($automatic) { ++$this->nativeTaskReport['scanned']; }
         try {
+        if (!$automatic) { PaymentIntegrationContract::assertEntry('native_deletion'); }
         return $this->nativeReservations->withBookingLock($bookingId, function () use ($bookingId, $kind, $id, $nativeDelete, $actor, $automatic): bool {
             if (!$this->nativeReservations->hasSchema()) { throw new \DomainException('Native reservation schema unavailable.'); }
             $tables = array_map(fn(string $t): string => $this->db->quote($this->db->getPrefix() . $t),

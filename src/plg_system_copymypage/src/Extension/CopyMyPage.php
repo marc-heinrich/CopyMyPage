@@ -120,6 +120,7 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
             \Joomla\Application\ApplicationEvents::BEFORE_EXECUTE => 'registerReservationCommand',
             'onAfterInitialise'    => 'onAfterInitialise',
             'onAfterExtensionBoot' => 'attachNativeCleanup',
+            'onAjaxRunSchedulerWebcron' => ['requireExclusiveWebcron', Priority::MAX],
             'onAfterRoute'         => ['guardDPCalendarRoutes', Priority::MAX],
             'onContentAfterDelete' => 'onContentAfterDelete',
             'onContentAfterSave'   => 'onContentAfterSave',
@@ -144,6 +145,34 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
         }
     }
 
+
+    public function requireExclusiveWebcron(EventInterface $event): void
+    {
+        if (!$this->getApplication()->isClient('site')) {
+            return;
+        }
+        $params = \Joomla\CMS\Component\ComponentHelper::getParams('com_scheduler');
+        if (!$params->get('webcron.enabled') || $params->get('lazy_scheduler.enabled', true)) {
+            throw new \RuntimeException('Joomla Webcron requires Webcron enabled and Lazy Scheduler disabled.', 503);
+        }
+        if (is_file(JPATH_ADMINISTRATOR . '/components/com_joomlaupdate/update.php')) {
+            throw new \RuntimeException('Joomla core update is in progress.', 503);
+        }
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        $supported = [
+            'checkfiles.imagesize', 'delete.actionlogs', 'plg_task_globalcheckin_task_get',
+            'privacy.consent', 'plg_task_requests_task_get', 'rotation.logs', 'session.gc',
+            'plg_task_toggle_offline', 'plg_task_toggle_offline_set_online', 'plg_task_toggle_offline_set_offline',
+            'update.notification', 'plg_task_dpcalendar_booking_deletions', 'copymypage.release_reservations',
+        ];
+        $query = $db->createQuery()->select('id')->from($db->quoteName('#__scheduler_tasks'))
+            ->where('state = 1')->where('cli_exclusive = 0')
+            ->whereNotIn('type', $supported, \Joomla\Database\ParameterType::STRING)->setLimit(1);
+        if ($db->setQuery($query)->loadResult() !== null) {
+            throw new \RuntimeException('An active task is outside the Joomla Webcron scope.', 503);
+        }
+    }
+
     public function attachNativeCleanup(EventInterface $event): void
     {
         if ($event->getArgument('extensionName') === 'dpcalendar:task'
@@ -157,6 +186,9 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
                     $plugin->setApplication(Factory::getApplication());
                     $plugin->setDatabase($container->get(DatabaseInterface::class));
                     $plugin->setUserFactory($container->get(\Joomla\CMS\User\UserFactoryInterface::class));
+                    if ($plugin instanceof \Joomla\Event\DispatcherAwareInterface) {
+                        $plugin->setDispatcher($container->get(\Joomla\Event\DispatcherInterface::class));
+                    }
                     return $plugin;
                 });
             return;
@@ -1738,7 +1770,7 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
                         $container->get(TicketCatalogService::class),
                         $container->get(TicketSeatProjectionService::class),
                         $container->get(BookingIntegrityService::class),
-                        $container->get(PaymentOutboxService::class)
+                        static fn (): PaymentOutboxService => $container->get(PaymentOutboxService::class)
                     ),
                     true
                 );
@@ -1963,6 +1995,9 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
         if (\is_object($booking)) {
             $native = Factory::getContainer()->get(NativeReservationService::class);
             $managed = $native->protectsBooking((int) ($booking->id ?? 0));
+            if ($managed && !PaymentProviderConfig::isOwned((string) ($booking->payment_provider ?? ''))) {
+                \Joomla\Component\CopyMyPage\Site\Service\PaymentIntegrationContract::assertEntry('native_payment');
+            }
             $native->beforeProviderStart($booking);
             if ($managed && $this->getApplication() instanceof CMSWebApplicationInterface) {
                 $this->getApplication()->getInput()->set('token', $booking->token);
@@ -1976,7 +2011,12 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
         $booking = $event->getArgument(0, $event->getArgument('booking'));
         if (\is_object($booking)) {
             $data = $event->getArgument(1, $event->getArgument('data'));
-            Factory::getContainer()->get(NativeReservationService::class)->assertCallback(
+            $native = Factory::getContainer()->get(NativeReservationService::class);
+            if (!PaymentProviderConfig::isOwned((string) ($booking->payment_provider ?? ''))
+                && $native->protectsBooking((int) ($booking->id ?? 0))) {
+                \Joomla\Component\CopyMyPage\Site\Service\PaymentIntegrationContract::assertEntry('native_payment');
+            }
+            $native->assertCallback(
                 (int) ($booking->id ?? 0), false, $booking, !\is_array($data) || !empty($data['PayerID'])
             );
         }

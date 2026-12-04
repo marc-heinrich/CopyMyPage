@@ -3,12 +3,16 @@
 /operations-config.json
 /webcron.key
 /monitoring.url
+/webcron.config.php
 
 # Runtime state must stay with its installation.
 /joomla-webcron.lock
 /operations.lock
 /general-cursor
 /pending-request.json
+/webcron.pending
+/webcron.pause
+/webcron.lock
 /cron-health.json
 /webcron-executions*.log*
 /.central-*

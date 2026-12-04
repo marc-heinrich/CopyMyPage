@@ -1,0 +1,68 @@
+{
+  "schema": 2,
+  "contracts": {
+    "booking_mail": [
+      {
+        "administrator/components/com_dpcalendar/src/Model/BookingModel.php": "b8d69063dbb56590a2f15f0e1dba7fff02c067b2a257cba046c2cb6a183456b1",
+        "administrator/components/com_dpcalendar/src/Mail/MustacheMailTemplate.php": "03a1115a2d68c40dbd63e80212cdc168227f6cb8f3a1261475db036fa9dcc8ee",
+        "administrator/components/com_dpcalendar/src/Mail/NotificationMailTrait.php": "f62b650d8ec456a34fdd7573ba5542c12b01fcb12524cf24311ad178fef75733",
+        "administrator/components/com_dpcalendar/src/Booking/Stages/SendNewBookingMail.php": "94b96f64782e2e7aa387825c6b234877457170f6c4abc0af17b20c2c0b0a12df",
+        "administrator/components/com_dpcalendar/src/Booking/Stages/SendPaidBookingMail.php": "178a51fa123a9f0f2e62c50cb9c16455de4c47f75dafb38b4d4d84a616ef78ca",
+        "administrator/components/com_dpcalendar/src/Booking/Stages/SendNotificationMail.php": "9cf8c9476ca202d69a7efd45a31d35914b08fa4647b88fe2848519667cd7d80d"
+      }
+    ],
+    "joomla_mail": [
+      {
+        "libraries/src/Mail/MailTemplate.php": "4bcc942440ba0b2489c7d2eab7d6943deaa245ef00beeb5852894ea8e9fa7db9",
+        "libraries/src/Mail/Mail.php": "03413ca5b67311c7b3bafcc021a9269021f7a3b8cb656d04739ae165b891b7ea"
+      },
+      {
+        "libraries/src/Mail/MailTemplate.php": "4d1c9aacbf481b1dd69b33da095ead787414fca6a7849fb492b1a8f1a2c3c3b8",
+        "libraries/src/Mail/Mail.php": "fca1236e4ff69d1a962bba419e9bd23f098d351c6b078448c9f31a2401a90f31"
+      }
+    ],
+    "mail_transport": [
+      {
+        "libraries/vendor/phpmailer/phpmailer/src/PHPMailer.php": "e7bfd4650c1ad8dfd3ba53f457445e6f8d2ae4efe31b86ffc7f95e4a350a9bde"
+      }
+    ],
+    "outbox_transport": [
+      {
+        "libraries/src/Mail/Mail.php": "03413ca5b67311c7b3bafcc021a9269021f7a3b8cb656d04739ae165b891b7ea",
+        "libraries/vendor/phpmailer/phpmailer/src/PHPMailer.php": "e7bfd4650c1ad8dfd3ba53f457445e6f8d2ae4efe31b86ffc7f95e4a350a9bde",
+        "libraries/vendor/phpmailer/phpmailer/src/SMTP.php": "00b5c5e68e8890057c88a32651f7016757328cb9aa25a4a796ce1a9346fe574b"
+      },
+      {
+        "libraries/src/Mail/Mail.php": "fca1236e4ff69d1a962bba419e9bd23f098d351c6b078448c9f31a2401a90f31",
+        "libraries/vendor/phpmailer/phpmailer/src/PHPMailer.php": "e7bfd4650c1ad8dfd3ba53f457445e6f8d2ae4efe31b86ffc7f95e4a350a9bde",
+        "libraries/vendor/phpmailer/phpmailer/src/SMTP.php": "00b5c5e68e8890057c88a32651f7016757328cb9aa25a4a796ce1a9346fe574b"
+      }
+    ],
+    "native_deletion": [
+      {
+        "administrator/components/com_dpcalendar/src/Model/BookingModel.php": "b8d69063dbb56590a2f15f0e1dba7fff02c067b2a257cba046c2cb6a183456b1",
+        "administrator/components/com_dpcalendar/src/Model/TicketModel.php": "226ad18341940611c1755bb2598a8605777d718933f50aea3a7f6b077be713d1",
+        "administrator/components/com_dpcalendar/src/Model/TicketsModel.php": "cd80abb62ef3ccf6b2eb57522dd9166aa23301973910a032fb41b4a7f9d935f7",
+        "administrator/components/com_dpcalendar/src/Table/BookingTable.php": "4fffd6a9a3cafe18e4228bb6c95872539634a735fada843c87a7172f37cc72ad",
+        "administrator/components/com_dpcalendar/src/Table/TicketTable.php": "1e46a4aea5921988db7c44fd7ba5c0bfc9dd69c2f3f4071340be5c9307eceda0"
+      }
+    ],
+    "native_deletion_task": [
+      {
+        "plugins/task/dpcalendar/src/Extension/DPCalendar.php": "83f5841b3595ce6a952ec7481167c39c4d899e84104102f2bb53e4cdd0d1d40f"
+      }
+    ],
+    "owned_provider": [
+      {
+        "administrator/components/com_dpcalendar/src/Plugin/PaymentPlugin.php": "1bdda6d89fdd2b2fc86576222cbfae22013c40b77100f73296eced564df64451"
+      }
+    ],
+    "native_payment": [
+      {
+        "administrator/components/com_dpcalendar/src/Plugin/PaymentPlugin.php": "1bdda6d89fdd2b2fc86576222cbfae22013c40b77100f73296eced564df64451",
+        "components/com_dpcalendar/src/Controller/BookingController.php": "ba1c400a9e7a6148b575ea0c4ced83d37e443cac819b47dc978d71dfc2a7de8a",
+        "plugins/dpcalendarpay/paypal/src/Extension/PayPal.php": "115e0ce075618ffd646d9002da09e06b52321aa4a7b2059e37492e32fba5446d"
+      }
+    ]
+  }
+}

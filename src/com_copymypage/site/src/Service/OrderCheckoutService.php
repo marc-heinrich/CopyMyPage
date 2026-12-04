@@ -42,7 +42,7 @@ final class OrderCheckoutService
         private readonly TicketCatalogService $ticketCatalog,
         private readonly TicketSeatProjectionService $ticketSeats,
         private readonly BookingIntegrityService $bookingIntegrity,
-        private readonly ?PaymentOutboxService $paymentOutbox = null
+        private readonly PaymentOutboxService|\Closure|null $paymentOutbox = null
     ) {
     }
 
@@ -168,16 +168,23 @@ final class OrderCheckoutService
 
             $ownerId   = (int) $prepared['_bookingInput']['user_id'];
             $deferMail = !$paymentRequired || PaymentProviderConfig::isOwned($paymentProvider);
+            $outbox = null;
             if ($deferMail) {
-                if ($this->paymentOutbox === null) {
+                PaymentIntegrationContract::assertEntry($paymentRequired ? 'owned_checkout' : 'free_checkout');
+                $outbox = $this->paymentOutbox instanceof \Closure ? ($this->paymentOutbox)() : $this->paymentOutbox;
+                if (!$outbox instanceof PaymentOutboxService) {
                     throw new \RuntimeException('Deferred booking mail service is unavailable.');
                 }
-                $creation = PaymentMailScope::run(0, $ownerId, false, fn (): int => $this->createDPCalendarBooking((array) $prepared['_bookingInput']));
+                $creation = PaymentMailScope::run(
+                    0, $ownerId, false, fn (): int => $this->createDPCalendarBooking((array) $prepared['_bookingInput']),
+                    nativeCheckout: !$paymentRequired
+                );
                 $bookingId = (int) $creation['result'];
                 if ($creation['bookingId'] !== 0 && $creation['bookingId'] !== $bookingId) {
                     throw new \DomainException('Native creation mail booking binding changed.');
                 }
             } else {
+                PaymentIntegrationContract::assertEntry('native_payment');
                 $bookingId = $this->createDPCalendarBooking((array) $prepared['_bookingInput']);
             }
             $this->assertBookingOwner($bookingId, $ownerId);
@@ -205,7 +212,10 @@ final class OrderCheckoutService
             );
 
             $confirmation = $deferMail
-                ? PaymentMailScope::run($bookingId, $ownerId, !$paymentRequired, fn (): \stdClass => $this->confirmDPCalendarBooking($bookingId, $paymentProvider))
+                ? PaymentMailScope::run(
+                    $bookingId, $ownerId, !$paymentRequired, fn (): \stdClass => $this->confirmDPCalendarBooking($bookingId, $paymentProvider),
+                    nativeCheckout: !$paymentRequired
+                )
                 : ['result' => $this->confirmDPCalendarBooking($bookingId, $paymentProvider), 'messages' => []];
             $booking = $confirmation['result'];
             $this->assertConfirmedBooking($booking, $selectedProvider, $paymentRequired);
@@ -227,12 +237,12 @@ final class OrderCheckoutService
                 . '&layout=' . ($paymentRequired ? 'pay' : 'order');
 
             if (!$paymentRequired) {
-                $this->paymentOutbox->enqueue($integrity, $confirmation['messages'], null);
+                $outbox->enqueue($integrity, $confirmation['messages'], null);
             }
             $this->cartContext->commitTransaction();
             if (!$paymentRequired) {
                 try {
-                    $this->paymentOutbox->dispatchBooking($bookingId);
+                    $outbox->dispatchBooking($bookingId);
                 } catch (\Throwable) {
                     // Native booking remains committed; the durable job can be dispatched again.
                 }

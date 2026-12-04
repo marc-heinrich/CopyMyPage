@@ -463,13 +463,13 @@
       "name": "uikit",
       "type": "style",
       "uri": "com_copymypage/uikit/uikit.min.css",
-      "version": "3.25.19"
+      "version": "3.25.31"
     },
     {
       "name": "uikit",
       "type": "script",
       "uri": "com_copymypage/uikit/uikit.min.js",
-      "version": "3.25.19",
+      "version": "3.25.31",
       "attributes": {
         "defer": true
       }
@@ -478,7 +478,7 @@
       "name": "uikit.icons",
       "type": "script",
       "uri": "com_copymypage/uikit/uikit-icons.min.js",
-      "version": "3.25.19",
+      "version": "3.25.31",
       "dependencies": [
         "uikit"
       ],

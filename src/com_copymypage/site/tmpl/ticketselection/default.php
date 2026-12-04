@@ -124,6 +124,10 @@ $canContinue   = !empty($this->cart['continuable']);
 
                         $titleId    = 'cmp-ticket-selection-event-title-' . $eventId;
                         $formId     = 'cmp-ticket-selection-form-' . $eventId;
+                        $selectionUrl = Route::_(
+                            'index.php?option=com_copymypage&view=ticketselection&event_id=' . $eventId,
+                            false
+                        ) . '#' . $anchorId;
                         ?>
                         <li
                             id="<?php echo $escape($anchorId); ?>"
@@ -136,7 +140,7 @@ $canContinue   = !empty($this->cart['continuable']);
                             <?php endif; ?>
                         >
                             <?php if ($canReserve) : ?>
-                                <a class="uk-accordion-title cmp-ticket-selection-event__toggle" href="#">
+                                <a class="uk-accordion-title cmp-ticket-selection-event__toggle" href="<?php echo $escape($selectionUrl); ?>">
                             <?php else : ?>
                                 <div class="cmp-ticket-selection-event__toggle">
                             <?php endif; ?>
