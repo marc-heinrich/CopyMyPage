@@ -1,6 +1,78 @@
 # CopyMyPage dev0.0.29
 
-## Nativer Webcron · Issue #194 · 03.12.2026
+## Autoritative Entwicklungsübernahme · Issue #194 · 03.12.2026
+
+**PASS für den übernommenen DEV-Stand.** In `C:/wamp/www/joomla6` waren Joomla 6.2.1 mit registriertem Schema `6.2.1-2026-11-13` und DPCalendar 10.12.4 installiert. Die lokale `AGENTS.md` entsprach nach Zeilenende-Normalisierung dem aktuellen `main`. Die Herstellerdateien in DEV bestanden die sieben einschlägigen Vertragsprüfungen für native Löschung, Checkout und Mail.
+
+### Übernahmeinventar
+
+Quellwurzel ist `C:/wamp/www/joomla6_test/tmp/cmp-native-webcron`. DEV-Ziele sind relativ zu `C:/wamp/www/joomla6` angegeben. `privat/` bezeichnet `C:/Users/User/Documents/CopyMyPage-private/webcron` außerhalb des WAMP-Webroots. Die neun Originale liegen mit relativer DEV-Verzeichnisstruktur unter `C:/Users/User/Documents/CopyMyPage-private/backup/dev0.0.29-194`. Der Dateivergleich vor der Übernahme ergab bei den ausgewählten Dateien ausschließlich die Kandidatenänderungen.
+
+| Quelle relativ zur Kandidatenwurzel | Ziel relativ zu DEV oder `privat/` | SHA-256 vorher | SHA-256 übernommen |
+| --- | --- | --- | --- |
+| `site/components/com_copymypage/src/Service/IntegrationSourceProfiles.php` | `components/com_copymypage/src/Service/IntegrationSourceProfiles.php` | `—` | `9a9637f7f956fa3c96d1bb4905307a489040e78163796d4bacbfe4e55899fc67` |
+| `site/components/com_copymypage/src/Service/integration-profiles.json` | `components/com_copymypage/src/Service/integration-profiles.json` | `—` | `a8d8bfcedf82bfa818c75b02dea441f30312864076841e2ab9fa55081f202afb` |
+| `site/components/com_copymypage/src/Service/PaymentIntegrationContract.php` | `components/com_copymypage/src/Service/PaymentIntegrationContract.php` | `26fa0ad6e15984138cda75fb0f0674b1455c5c9ddce61e3440dcc2072a6e286e` | `045b05881c7960b5243a6f0a3a090d8c6023636e1f54739b8f7eac40b41935f2` |
+| `site/components/com_copymypage/src/Service/NativeCleanupTask.php` | `components/com_copymypage/src/Service/NativeCleanupTask.php` | `063c64b2160291c5d98aab216c2c1290ff677d56170b2cd75e71de073ec13ef8` | `4043e37bbe6bdd676693adbf986a0fc2c59212365c15ca14b7e98f8127de7474` |
+| `site/components/com_copymypage/src/Service/ReservationCleanupService.php` | `components/com_copymypage/src/Service/ReservationCleanupService.php` | `f2d396953687e9e9c67dab3f982027097e3ddb131923ebb89433a694c21e2ac4` | `0148d94949661c4274e5f42f0943423f5a9e71708e6afca7de66a4ab89f4ea59` |
+| `site/components/com_copymypage/src/Service/PaymentMailScope.php` | `components/com_copymypage/src/Service/PaymentMailScope.php` | `311c4423fdbe5f5d07da5efc462240d5d387a48d71f68aaa45ce766551e81295` | `b2443a3f92d897ee65508d8b7e53e67106bd719b52a35a508d0e27d8309c954b` |
+| `site/components/com_copymypage/src/Service/PaymentOutboxService.php` | `components/com_copymypage/src/Service/PaymentOutboxService.php` | `030b560af56b25ec392722c72cc56c05ea4564c8da795a057ecd1dbe0b7ab7cc` | `3c1efaf10b183b886caed11e2d54abd5106cc97ae270bbefa897240fbeed6787` |
+| `site/components/com_copymypage/src/Service/OrderCheckoutService.php` | `components/com_copymypage/src/Service/OrderCheckoutService.php` | `7b3f9211c3fe71a3dda30e9c6a746aaaea93774c16b3a8585359a18437975522` | `67062554a2bf30046e45c390197523599eba5a0f0471bcffcf8d59383380392d` |
+| `site/plugins/task/copymypage/services/provider.php` | `plugins/task/copymypage/services/provider.php` | `78ef3172b0ca8a722f68d2ce5d321dfb4325e13db4f3d4a0bb3f0b2a363b25ea` | `f69f47de7eeba00cca8e2efdd8d22ce4614ac84a67055177a7a237520702365d` |
+| `site/plugins/task/copymypage/src/Extension/CopyMyPage.php` | `plugins/task/copymypage/src/Extension/CopyMyPage.php` | `d636123d9fbde5bd7f8c3fd7a98cdb97ddee7e9c83da56114d2d1d91e55e5a8e` | `a911bed5d396b467d7fdda0e8df0e13a076435c39da090dbe18e20e91d0e6db6` |
+| `site/plugins/system/copymypage/src/Extension/CopyMyPage.php` | `plugins/system/copymypage/src/Extension/CopyMyPage.php` | `887bcd665d844a8a67805251dd2039a68bfb051d2cccea2dc3a675945f53f64d` | `7e71d276d567771fbfa0ac02e213ab6c0db0fc6bbf482eb778c01d2ffed5344a` |
+| `private/webcron.php` | `privat/webcron.php` | `—` | `e0670b8f80b0914dbff86d36b4025f6735163ccaf2410a41c3d2767f2d9713f1` |
+| `private/webcron.config.php` | `privat/webcron.config.php` | `—` | `0ad10c5ffdcdb56d54ea9f5a842ec049e6cbdad7d0482cda2b95788ee362b87c` |
+
+Die elf Anwendungsdateien und das private Programm stimmen bytegleich mit dem schlanken Kandidaten überein. Für die private Konfiguration wurde aus der Testvorlage (SHA-256 `3b04c134a06605ea21151f5d412a3e914bd88c548d3f5840959275ed886e8e8a`) eine DEV-Fassung mit lokalem DEV-Pfad und leerem Schlüssel erstellt. Die private Datei `webcron.pause` hält den Wrapper an. Der vollständige Transfernachweis mit absoluten Pfaden, Quell- und Zielhashes steht in `C:/Users/User/Documents/CopyMyPage-private/reports/dev0.0.29-194-uebernahme.csv`.
+
+`PaymentOutboxService.php` gehört zur Übernahme, da es im kostenlosen Checkout den Versand nach Commit absichert. Der historische Provider, seine Zahlungs- und Recovery-Dateien sowie Daten bleiben im Altbestand. Der alte Phase-2-Integritätsnachweis und seine Aktivierungsvoraussetzungen wurden nicht installiert. Aufrufe, die den historischen Integritätsnachweis verlangen, bleiben damit gesperrt. Joomla- und DPCalendar-Herstellerdateien, Testkonfigurationen, synthetische Zugangsdaten und Datenbanken wurden nicht nach DEV übertragen.
+
+### Gezielte Abnahme des übernommenen Stands
+
+PHP-Lint war für alle zwölf übernommenen PHP-Dateien erfolgreich. Die Profil-JSON wurde syntaktisch geprüft. Alle 13 Zielhashes und alle neun Sicherungshashes wurden erneut bestätigt. Der pausierte private DEV-Wrapper lieferte Exit 0 ohne HTTP-Aufruf und ohne Pending-Datei.
+
+Die Funktionsläufe fanden ausschließlich in der verifiziert isolierten Kopie `C:/wamp/www/joomla6_test/tmp/cmp-native-webcron/adoption-621` statt. Joomla wurde mit dem nativen Paket auf 6.2.1 aktualisiert, DPCalendar 10.12.4 eingerichtet und der tatsächlich übernommene CopyMyPage-Stand aus DEV in die Kopie übernommen. Die elf Anwendungsdateien und das dort gestartete private Programm wurden gegen die DEV-Hashes verifiziert. PHP 8.4.0, MySQL 9.1.0, separate Testdatenbank `joomla_db_test`, synthetische Buchungen, echter Joomla-HTTP-Einstieg auf Loopback. Provider-HTTP und SMTP waren simuliert. Externe Transporte waren gesperrt.
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| Kostenpflichtiger Checkout | 10 Assertions, nativer DPCalendar-Zahlweg erreicht, keine eigene Provider-Abhängigkeit |
+| Kostenloser Checkout | 10 Assertions, Cart und Tickets konsistent, Mailgrenze mit simuliertem Versand nach Commit |
+| Native DPCalendar-Löschung | 496 Assertions mit mysqli und 496 mit PDO MySQL. ACL, erhaltene bezahlte und ungeklärte Buchungen, Sperren, Transaktionsgrenzen und Audit-Rollback nach #192 bestanden. |
+| Nativer Webcron ohne `id` | Logrotation, Session GC, Sitzfreigabe und qualifizierte Löschung mit nativer Historie. Update Notification mit deaktivierten Feeds ebenfalls Exit 0. Die Wiederholung vor Fälligkeit erzeugte keinen zusätzlichen Lauf. |
+| Fehlende Löschfreigabe und konkurrierende Trigger | Löschung Exit 5 bei erhaltener Buchung und fünf Tickets. Unabhängiger Cart wurde freigegeben. Native Task-Sperre blockierte einen zweiten Start. Der Webcron wies die gleichzeitige Aktivierung mit Lazy ab. |
+| Unbestätigter Request | Reale Loopback-Anfrage mit cURL-Timeout durch eine temporär blockierte MySQL-Tasktabelle. Der zweite Prozess trat hinter die Prozesssperre zurück. Der anschließende Lauf verweigerte die Wiederholung. Die Historie bestätigte den Abschluss der ursprünglichen Anfrage. |
+
+Die Testprotokolle stehen in `C:/Users/User/Documents/CopyMyPage-private/reports/dev0.0.29-194-regressionen.txt`. Der Loopback-Server wurde beendet und 106 ausschließlich synthetische Tabellen dieser Prüfinstanz wurden entfernt.
+
+DEV hatte bei Beginn den Lazy Scheduler aktiv und den Webcron deaktiviert. Die Löschdefinition #7 war bereits veröffentlicht. Konfiguration, Taskzähler und letzte Historien-ID waren unmittelbar vor und nach der Dateikopie identisch. Eine spätere lesende Kontrolle sah native Läufe über den bestehenden Scheduler. Die Sitzfreigabe #6 erhielt Exit 0. Die beobachteten Läufe von #7 erhielten Exit 5 mit `CMP native cleanup task definition requires explicit approval`. Seit dem Kopierzeitpunkt war kein neues CopyMyPage-Lösch-Audit vorhanden. Die Freigabedatei wurde in DEV nicht angelegt. Der bestehende veröffentlichte Lösch-Task wird daher bei weiterhin aktiver Lazy-Ausführung bis zur fachlichen Entscheidung als abgewiesen protokolliert.
+
+### Übernahmeliste für die spätere Hetzner-Testumgebung
+
+1. Einen unterstützten Zielstand mit DPCalendar 10.12.4 und registriertem Joomla-Schema feststellen. Die elf Anwendungsdateien aus dem Inventar als zusammengehörigen Satz übertragen. Die priorisierten Ziele vorab sichern. #195 qualifiziert DPCalendar 11 separat.
+2. Joomla-Systemplugins `schedulerunner`, `tasknotification` und `copymypage` sowie die benötigten Taskplugins prüfen. Im Webcron-Betrieb Lazy deaktivieren und Webcron mit Joomla-Schlüssel aktivieren. Aktive Webtasks auf die freigegebenen Systemroutinen und die Sitzfreigabe beschränken. Die native Löschroutine erst nach #189 fachlich freigeben. Erfolgsmails in der nativen Taskkonfiguration deaktivieren.
+3. Alt-Cron pausieren und laufende Requests abwarten. Die alte `pending-request.json` und eine gegebenenfalls vorhandene neue `webcron.pending` samt Historie und Logs erhalten. Ein ungeklärter Zustand blockiert die Umstellung, bis Joomla-Historie, Task-Lock und gegebenenfalls der Buchungs- und Sitzbestand abgeglichen sind.
+4. `webcron.php` und eine zielseitig ausgefüllte `webcron.config.php` privat bereitstellen. URL, Schlüssel und `joomla_root` aus dem bestätigten Hetzner-Ziel beziehen. Die Konfigurationsdatei nur dem Cronkonto zugänglich machen. PHP CLI mit cURL und mysqli sowie Schreibrecht für Sperr- und Pending-Dateien prüfen. Mit `webcron.pause` vorbereiten, danach gemäß Zielabnahme ausschließlich den neuen CLI-Aufruf im vereinbarten Cron-Takt aktivieren.
+5. Native Joomla-Ausführungshistorie auf fällige Task-IDs, Exitcodes und Folgetermine prüfen. HTTP-Erfolg bestätigt den Aufruf, der fachliche Erfolg steht in der Historie. Für den Rückfall den neuen Cron pausieren und offene Requests klären, danach gesicherte Anwendungsdateien sowie das zuvor bestätigte Profil und die Konfiguration gemeinsam wiederherstellen. Genau einen Scheduler-Trigger freigeben.
+
+### Rekursiver SHA-256-Abgleich DEV ↔ Repository
+
+Vollständige CSV unter `C:/Users/User/Documents/CopyMyPage-private/reports/dev0.0.29-dev-repo-sha256.csv`. Sie enthält 925 eindeutige Zuordnungen mit absoluten Pfaden, SHA-256, Abweichungsgrund und empfohlener Synchronisierungsrichtung. Eingelesen wurden 883 DEV-Dateien und 910 Dateien im Repository-Arbeitsbereich. Der Abgleich folgte den Joomla-Manifesten und dem Paketvertrag, darunter Site-/Administrator-Trennung, Medienziele, zentrale Paket- und Template-Sprachen sowie die privaten Programme. Die CSV wurde auf eindeutige Pfade, gültige Hashes und korrekte Statuskombinationen geprüft.
+
+| Status | Anzahl | Einordnung |
+| --- | ---: | --- |
+| IDENTICAL | 843 | Rohbytes stimmen überein. |
+| DIFFERENT | 25 | Neun übernommene Codeänderungen, acht UIkit-Dateien aus DEV 3.25.31 gegenüber 3.25.19 im Repository und acht weitere Abweichungen in Template, CSS/JS und Assetregistrierung. Keine reine CRLF/LF-Abweichung. |
+| DEV_ONLY | 15 | Zwei neue Vertragsdateien, der private Wrapper, zehn zusätzliche zentrale `mod_copymypage_dev`-Sprachdateien und zwei installierte Kopien versionierter Sitzplan-Testfixtures. Die CSV kennzeichnet die Zusatzsprachen mit Referenzhashes und die Fixtures mit Ausschlussgrund für `src`. |
+| REPO_ONLY | 42 | 39 Arbeitsvorlagen und Vorschauen unter `media_local` sowie drei Programme des bisherigen privaten Wrappers. |
+
+Ausgenommen waren Joomla- und DPCalendar-Herstellerdateien, Datenbanken, Laufzeitdaten, Buildarchive, Repository-Dokumentation und die eigentlichen Testquellen. Apache-Konfigurationen und private Laufzeitkonfigurationen, Schlüssel, Logs, Locks und Pending-Dateien sind kein Gegenstand des Hashabgleichs. Es wurde ausschließlich inventarisiert und keine Quelle synchronisiert.
+
+**Bereit für die Releasevorbereitung nach Sichtung und Freigabe der Zuordnungen.** Vor der Paketfreigabe ist die Abhängigkeit im bisherigen Paketvertrag zu klären. `pkg_copymypage.xml` enthält das historische PayPal-Plugin, dessen Postflight bei Installation und Update `assertQualified()` aufruft. Die Quellprüfung ergibt, dass dieser Aufruf mit dem übernommenen DEV-Stand am fehlenden alten Integritätsmanifest scheitern würde. Der native Betrieb braucht diesen Postflight nicht. Eine Paketinstallation oder -änderung war nicht Teil der Übernahme.
+
+Die bestehenden Unterschiede bei Assets und zentralen Zusatzsprachen sind getrennt zu entscheiden. Die fachliche Löschfreigabe nach #189, DPCalendar 11 nach #195 und die HTTPS-/Cron-Abnahme bei Hetzner bleiben offen. Es erfolgten keine Paketierung, Versionsänderung, Git-Schreiboperation oder Bereitstellung. [Issue #194](https://github.com/marc-heinrich/CopyMyPage/issues/194) · [Issue #189](https://github.com/marc-heinrich/CopyMyPage/issues/189) · [Issue #195](https://github.com/marc-heinrich/CopyMyPage/issues/195)
+
+## Nativer Webcron · Isolierte Vorqualifikation · 03.12.2026
 
 Der aktuelle Kandidat liegt unter `C:/wamp/www/joomla6_test/tmp/cmp-native-webcron`. Die lokale `AGENTS.md` stimmte nach Zeilenende-Normalisierung mit `main` überein. Ausgangsstände waren Joomla 6.2.1 / DPCalendar 10.12.4 in `joomla6` und Joomla 6.2.2 / DPCalendar 11.0.0 im Testlabor. Der Kandidat wurde aus dem vorhandenen 6.2.0-Quellbaum in einer separaten synthetischen Joomla-Site aufgebaut.
 
