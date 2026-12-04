@@ -299,14 +299,21 @@ Temporäre Testdateien, Diagnoseartefakte, Kommentarentwürfe und Zwischenexport
 
 ## 12. Werkzeuge
 
-- PHP: `C:\wamp\bin\php\php8.4.0\php.exe`
-- Node.js: `C:\Program Files\nodejs\node.exe`
-- npx: `C:\Program Files\nodejs\npx.cmd`
-- ImageMagick: `C:\Program Files\ImageMagick\magick.exe`
-- GitHub CLI: `C:\Program Files\GitHub CLI\gh.exe`
-- Composer: `C:\ProgramData\ComposerSetup\bin\composer.bat`
-- 7-Zip: `C:\Program Files\7-Zip\7z.exe`
-- FFmpeg: `C:\Program Files\ffmpeg-master-latest-win64-gpl-shared\bin\ffmpeg.exe`
+Die folgenden portablen CLI-Versionen liegen unter `C:\Users\User\Documents\CopyMyPage-private\tools`. Pfade sind relativ zu diesem Ordner, sofern sie nicht absolut angegeben sind.
+
+| Werkzeug | Stand | Pfad |
+| --- | --- | --- |
+| PHP für Joomla-DEV und Pflichtprüfungen nach Abschnitt 9 | 8.4.0 | `C:\wamp\bin\php\php8.4.0\php.exe` |
+| PHP für separate CLI-Kompatibilitätsprüfungen | 8.6.0 | `php-8.6.0-cli\php.exe` |
+| Node.js | 26.14.0 LTS | `node-v26.14.0\node-v26.14.0-win-x64\node.exe` |
+| npm und npx | 11.21.3 | `node-v26.14.0\node-v26.14.0-win-x64\npm.cmd` und `npx.cmd` im selben Ordner |
+| ImageMagick Q16-HDRI | 7.1.2-36 | `imagemagick-7.1.2-36\magick.exe` |
+| GitHub CLI | 2.106.1 | `gh-2.106.1\bin\gh.exe` |
+| Composer | 2.11.3 | `composer-2.11.3\composer.phar` mit dem passenden PHP-CLI aufrufen |
+| 7-Zip Extra | 26.06 | `7zip-26.06\x64\7za.exe`. Für Funktionen der vollständigen Installation `C:\Program Files\7-Zip\7z.exe` verwenden. |
+| FFmpeg und FFprobe, Win64 GPL shared | Master-Build vom 04.12.2026 | `ffmpeg-master-2026-12-04\ffmpeg-master-latest-win64-gpl-shared\bin\ffmpeg.exe` und `ffprobe.exe` im selben Ordner |
+
+Die portablen Werkzeuge über ihren expliziten Pfad starten. Für ImageMagick-Aufrufe mit der vorhandenen Richtlinie `MAGICK_CONFIGURE_PATH` auf Prozessebene auf `C:\Program Files\ImageMagick` setzen. Die PHP-Auswahl von WAMP richtet sich weiterhin nach der jeweiligen Joomla-Installation.
 
 Für GitHub-Issues, Pull Requests, Reviews, Kommentare, Diffs und Workflow-Metadaten bevorzugt GitHub-Plugin/MCP verwenden. `gh.exe` bleibt für lokale Git-Operationen und nicht abgedeckte Spezialfälle verfügbar.
 
