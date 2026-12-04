@@ -39,7 +39,7 @@ Offline-JavaScript-Test mit kontrollierter Uhr und simuliertem DOM:
 PHP-Tests ohne persistente Joomla-Datenbank:
 
 ```powershell
-$cmpTestPhp = 'C:\wamp\bin\php\php8.4.0\php.exe'
+$cmpTestPhp = 'C:\wamp\bin\php\php8.4.28\php.exe'
 $cmpTestDisabledIo = 'curl_exec,curl_multi_exec,fsockopen,pfsockopen,stream_socket_client,mail'
 
 & $cmpTestPhp -d xdebug.mode=off -d zend.exception_ignore_args=1 -d allow_url_fopen=0 -d "disable_functions=$cmpTestDisabledIo" test/com_copymypage/ticket-cart-server-time.php
@@ -115,7 +115,7 @@ MySQL- und Joomla-Pfade sind echt. Der Provider- und SMTP-Transport ist simulier
 Die [Architekturdokumentation](../tools/hetzner-webcron/ARCHITECTURE.md) beschreibt den isolierten Kandidaten und seine Betriebsgrenzen. Die folgenden Befehle setzen den Kandidaten in `joomla6_test` und die vorbereiteten Quellbäume `core-6.2.0`, `core-6.2.1` und `core-6.2.2` mit DPCalendar 10.12.4 und den Kandidatendateien voraus. Im regulären Testroot ist DPCalendar 11.0.0 installiert.
 
 ```powershell
-$cmpPhp = 'C:/wamp/bin/php/php8.4.0/php.exe'
+$cmpPhp = 'C:/wamp/bin/php/php8.4.28/php.exe'
 $cmpLab = 'C:/wamp/www/joomla6_test'
 $cmpWork = "$cmpLab/tmp/cmp-update-robust"
 $cmpRunner = "$cmpWork/webcron/scheduler-central.php"

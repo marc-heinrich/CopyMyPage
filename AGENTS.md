@@ -240,7 +240,7 @@ Jede geänderte PHP-Datei muss PHP-Lint bestehen.
 
 Interpreter:
 
-`C:\wamp\bin\php\php8.4.0\php.exe`
+`C:\wamp\bin\php\php8.4.28\php.exe`
 
 ### XML
 
@@ -303,7 +303,7 @@ Die folgenden portablen CLI-Versionen liegen unter `C:\Users\User\Documents\Copy
 
 | Werkzeug | Stand | Pfad |
 | --- | --- | --- |
-| PHP für Joomla-DEV und Pflichtprüfungen nach Abschnitt 9 | 8.4.0 | `C:\wamp\bin\php\php8.4.0\php.exe` |
+| PHP für Joomla-DEV, Testlabor und Pflichtprüfungen nach Abschnitt 9 | 8.4.28 | `C:\wamp\bin\php\php8.4.28\php.exe` |
 | PHP für separate CLI-Kompatibilitätsprüfungen | 8.6.0 | `php-8.6.0-cli\php.exe` |
 | Node.js | 26.14.0 LTS | `node-v26.14.0\node-v26.14.0-win-x64\node.exe` |
 | npm und npx | 11.21.3 | `node-v26.14.0\node-v26.14.0-win-x64\npm.cmd` und `npx.cmd` im selben Ordner |
