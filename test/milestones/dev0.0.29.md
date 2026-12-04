@@ -1,8 +1,58 @@
 # CopyMyPage dev0.0.29
 
+## Finale Releasevorbereitung · 04.12.2026
+
+**PASS. DEV und Repository sind für den Maintainer-Build von 0.0.29 vorbereitet.** Der freigegebene Paketpatch entspricht dem isoliert getesteten Kandidaten. Das Paketmanifest deklariert 14 Erweiterungen. Das Build-Skript überspringt das historische CopyMyPage-PayPal-Plugin sowohl beim Erzeugen der Teilarchive als auch beim Einsammeln eines bereits vorhandenen Teilarchivs mit diesem Namen. Die historischen Plugin-Quellen und die installierte Plugin-Version `0.0.28` sind anhand des SHA-256-Abgleichs bestätigt. Die Versionsanhebung betrifft die Dateien. Joomla aktualisiert seine Erweiterungsregistrierung bei der späteren Paketinstallation. [Freigegebener Paketpatch](/C:/Users/User/Documents/CopyMyPage-private/reports/dev0.0.29-paketvertrag-vorschlag.diff)
+
+`tools/bump-version.php` erfasst im vollständigen Quellbaum auch das historische Plugin. Das unveränderte Skript lief daher in einer temporären Kopie mit genau den 14 regulären Erweiterungsmanifesten und dem Paketmanifest. Auf beiden Seiten steht jedes dieser Manifeste auf `0.0.29`. Der Vergleich mit dem vorhandenen 0.0.28-Archiv bestätigte Inhaltsänderungen bei drei Assets mit gleicher Cache-Revision. Quelle, Min-Datei und Registry führen jetzt dieselbe aktuelle Version für `template` (**0.0.24**), `copymypage.ticket-cart` (**0.0.21**) und `copymypage.content.loader` (**0.0.18**). `@since` dokumentiert weiterhin die bisherige Historie. `0.0.23` ist ein Metadatum am Kopf der Registry. Die Herstellerstände betragen Joomla `6.2.1`, DPCalendar `10.12.4` und UIkit `3.25.31`.
+
+Der Source-/Min-Vertrag in `AGENTS.md` erklärt `@version` zum einzigen verbindlichen Dateiwert für eigene WebAssets mit fester Cache-Revision. `@since` ist optionale Historie. Für die 26 weiteren explizit versionierten JavaScript-Assets wurden Dateien und Revisionen mit dem 0.0.28-Archiv abgeglichen und die nachgewiesenen Werte in `@version` übernommen. Bei 24 Paaren ersetzt der Tag die gleichlautende Angabe. Die abweichende historische Angabe der Dashboard-Navigation bleibt dokumentiert. Ticket Share erhielt erstmals einen Versionstag. `template.fonts` und `copymypage.registration` verwenden Joomla `auto`.
+
+### Geänderte Dateien
+
+| Relativ zum Repository | Relativ zu `C:/wamp/www/joomla6` |
+| --- | --- |
+| `pkg_copymypage/pkg_copymypage.xml` | `administrator/manifests/packages/pkg_copymypage.xml` |
+| `src/com_copymypage/copymypage.xml` | `administrator/components/com_copymypage/copymypage.xml` |
+| `src/mod_copymypage_alert/mod_copymypage_alert.xml` | `modules/mod_copymypage_alert/mod_copymypage_alert.xml` |
+| `src/mod_copymypage_contact/mod_copymypage_contact.xml` | `modules/mod_copymypage_contact/mod_copymypage_contact.xml` |
+| `src/mod_copymypage_counts/mod_copymypage_counts.xml` | `modules/mod_copymypage_counts/mod_copymypage_counts.xml` |
+| `src/mod_copymypage_dev/mod_copymypage_dev.xml` | `modules/mod_copymypage_dev/mod_copymypage_dev.xml` |
+| `src/mod_copymypage_footer/mod_copymypage_footer.xml` | `modules/mod_copymypage_footer/mod_copymypage_footer.xml` |
+| `src/mod_copymypage_gallery/mod_copymypage_gallery.xml` | `modules/mod_copymypage_gallery/mod_copymypage_gallery.xml` |
+| `src/mod_copymypage_hero/mod_copymypage_hero.xml` | `modules/mod_copymypage_hero/mod_copymypage_hero.xml` |
+| `src/mod_copymypage_navbar/mod_copymypage_navbar.xml` | `modules/mod_copymypage_navbar/mod_copymypage_navbar.xml` |
+| `src/mod_copymypage_team/mod_copymypage_team.xml` | `modules/mod_copymypage_team/mod_copymypage_team.xml` |
+| `src/mod_copymypage_tickets/mod_copymypage_tickets.xml` | `modules/mod_copymypage_tickets/mod_copymypage_tickets.xml` |
+| `src/plg_system_copymypage/copymypage.xml` | `plugins/system/copymypage/copymypage.xml` |
+| `src/plg_task_copymypage/copymypage.xml` | `plugins/task/copymypage/copymypage.xml` |
+| `src/tpl_copymypage/templateDetails.xml` | `templates/copymypage/templateDetails.xml` |
+| `src/com_copymypage/media/joomla.asset.json` | `media/com_copymypage/joomla.asset.json` |
+| `src/com_copymypage/media/css/template{,.min}.css` | `media/com_copymypage/css/template{,.min}.css` |
+| `src/com_copymypage/media/js/copymypage-ticket-cart{,.min}.js` | `media/com_copymypage/js/copymypage-ticket-cart{,.min}.js` |
+| `src/com_copymypage/media/js/copymypage-content-loader{,.min}.js` | `media/com_copymypage/js/copymypage-content-loader{,.min}.js` |
+| 26 weitere JS-Source-/Min-Paare unter `src/com_copymypage/media/js/` | Entsprechende 52 Pfade unter `media/com_copymypage/js/`, vollständig in der SHA-256-CSV |
+| `tools/build-release.php` | — |
+| `AGENTS.md` | — |
+| `test/milestones/dev0.0.29.md` | — |
+
+Das Paketmanifest unter `pkg_copymypage/` liegt im lokalen, per `.gitignore` ausgeschlossenen Paketbaum. Die neue CSV liegt separat unter `C:/Users/User/Documents/CopyMyPage-private/reports/dev0.0.29-dev-repo-sha256-final.csv`.
+
+### Abschlussprüfungen
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| XML und Versionsangaben | 30 XML-Dateien gültig, 15 Paare mit Version `0.0.29`. |
+| Paketvertrag | 14 eindeutige Teilpakete mit passenden Typen, IDs und Plugin-Gruppen, Installer und zehn Sprachdateien vorhanden. Nach Ausschluss des historisch vorhandenen ZIP-Namens entspricht die lokale Staging-Liste dem Paketmanifest. |
+| PHP und Assetregistrierung | Build-Skript besteht PHP-Lint unter PHP `8.4.0`. Beide JSON-Registrierungen sind gültig und bytegleich. Für alle 29 eigenen Assets mit fester Revision stimmen `@version` in Quelle und Min sowie die Cache-Revision in der Registry überein. Terser und clean-css reproduzierten den bisherigen minifizierten Inhalt mit den neuen Versionskommentaren. Die Syntaxprüfung von 58 JavaScript-Dateien und 22 Ticketcart-Tests bestanden. |
+| Rekursiver SHA-256-Abgleich | 925 Zuordnungen, davon 871 `IDENTICAL`, 0 `DIFFERENT`, 12 `DEV_ONLY` und 42 `REPO_ONLY`. Seit dem Abgleich nach der Quellsynchronisierung änderten sich genau die 74 oben genannten Dateipaare. Die 54 dokumentierten Ausnahmen stimmen mit dem bisherigen Stand überein. |
+| Archiv- und Update-Stand | Der Bestand aus 129 bestehenden ZIPs ist bytegleich. `dist/update.xml` und die Changelog-Datei behalten ihre bisherigen Hashes. Die Update-Prüfsumme für `0.0.29` folgt auf das endgültige Archiv. |
+
+Die Paketprüfung dieses Schritts war statisch. Die Installations- und Updateprüfung des Paketpatches steht im nachfolgenden Testbericht. [Finaler SHA-256-Abgleich](/C:/Users/User/Documents/CopyMyPage-private/reports/dev0.0.29-dev-repo-sha256-final.csv)
+
 ## Quellsynchronisierung und Paketprobe · 04.12.2026
 
-**PASS für die Quellsynchronisierung und den getesteten Paketvorschlag. Die Freigabe des Paketvertrags steht aus.** Die lokale `AGENTS.md` entsprach nach Normalisierung der Zeilenenden dem aktuellen `main`. Alle 28 freigegebenen Pfadpaare stimmten vor dem Eingriff mit ihren dokumentierten Ausgangshashes überein. Nach der gezielten Kopie waren DEV und Repository für alle 28 Dateien bytegleich. Die drei Betriebsdokumente beziehungsweise Ignore-Regeln unter `tools/hetzner-webcron/` wurden auf `webcron.php` ausgerichtet. Die historische Anleitung ist entsprechend gekennzeichnet. Die verweiskorrigierte lokale Produktionsnotiz bleibt im ignorierten Verzeichnis `docs/`.
+**PASS für die Quellsynchronisierung und den getesteten Paketvorschlag.** Die lokale `AGENTS.md` entsprach nach Normalisierung der Zeilenenden dem aktuellen `main`. Alle 28 freigegebenen Pfadpaare stimmten vor dem Eingriff mit ihren dokumentierten Ausgangshashes überein. Nach der gezielten Kopie waren DEV und Repository für alle 28 Dateien bytegleich. Die drei Betriebsdokumente beziehungsweise Ignore-Regeln unter `tools/hetzner-webcron/` wurden auf `webcron.php` ausgerichtet. Die historische Anleitung ist entsprechend gekennzeichnet. Die verweiskorrigierte lokale Produktionsnotiz bleibt im ignorierten Verzeichnis `docs/`.
 
 | Gruppe | Repository-Ziele |
 | --- | --- |
@@ -16,7 +66,7 @@ Der Joomla-Moduldispatcher lud in `de-DE`, `en-GB`, `es-ES`, `fr-FR` und `it-IT`
 
 UIkit **3.25.31** wurde als Satz aus CSS, RTL-CSS, JavaScript und Icons abgeglichen. In der Joomla-Assetregistrierung stimmen alle drei UIkit-Versionseinträge und die Min-Pfade. Die vier UIkit-Source-/Min-Paare ließen sich mit clean-css und esbuild aus den synchronisierten Quellen bytegleich reproduzieren. Gleiches gilt für die Projekt-CSS- und JavaScript-Paare mit clean-css und Terser, abgesehen von abschließenden Zeilenenden. PHP-Lint für zwölf Dateien, Syntaxprüfung aller acht synchronisierten JavaScript-Dateien, beide JSON-Dateien, CSS-`calc()`-Abstände und der Ticketcart-Regressionslauf mit 22 Tests bestanden. [UIkit-Herstellerstand 3.25.31](https://github.com/uikit/uikit/tree/v3.25.31)
 
-### Vorschlag zum Installationspaket · Freigabe ausstehend
+### Isolierte Paketprobe vor Freigabe
 
 Den Eintrag `copymypagepaypal` aus `pkg_copymypage/pkg_copymypage.xml` streichen und `tools/build-release.php` beim Erzeugen der Einzelarchive sowie beim Einfügen vorhandener Archive um den Ausschluss dieses Plugins ergänzen. Ein bereits im Staging liegendes Alt-ZIP würde andernfalls trotz des Manifestwechsels in das Gesamtpaket gelangen. Die Quellen, das bestehende Alt-ZIP und die Paketdateien im Arbeitsbereich behielten ihren bisherigen Stand. Das gemeinsame Datenbankschema wird weiterhin durch den Installer von `com_copymypage` bereitgestellt. [Prüfbarer Vorschlag](/C:/Users/User/Documents/CopyMyPage-private/reports/dev0.0.29-paketvertrag-vorschlag.diff)
 
@@ -24,7 +74,7 @@ Das temporäre Paket lag ausschließlich im isolierten Labor `C:/wamp/www/joomla
 
 Beide Installationsstände bestanden je zehn Assertions im kostenpflichtigen nativen Checkout bis zum originalen DPCalendar-Zahlweg und je zehn im kostenlosen Checkout einschließlich der simulierten Mailgrenze. Ein nativer Webcron ohne Task-ID gab in beiden Installationen jeweils die abgelaufene ungebuchte Reservierung frei, erhielt Buchung und fünf Tickets und schrieb Exitcode 0 in die Joomla-Historie. Provider- und Mailtransporte waren gesperrt. Die native Buchungslöschung blieb deaktiviert. Der erste CLI-Installationslauf meldete fehlende Installer-Kontextkonstanten; die Wiederholung im Administrator-Kontext beseitigte diese Meldungen. Im alten Vergleichsarchiv erschien zusätzlich dessen historische Integrationsprüfung. Der neue Paketkandidat meldete im Administrator-Kontext nur den Hinweis zur Konfiguration von „Content – Confirm Consent“. [Paketprotokoll](/C:/Users/User/Documents/CopyMyPage-private/reports/dev0.0.29-paketprobe.txt) · [Administrator-Gegenprobe](/C:/Users/User/Documents/CopyMyPage-private/reports/dev0.0.29-paketprobe-admin.txt)
 
-Die Quellen sind für den Releasebuild abgeglichen. Vor dem regulären Build steht die Freigabe und Übernahme der beiden vorgeschlagenen Paketänderungen aus. Der native Wrapper bleibt getrennt installierbar und pausiert in DEV.
+Der native Wrapper ist getrennt installierbar und pausiert in DEV.
 
 ## Autoritative Entwicklungsübernahme · Issue #194 · 03.12.2026
 

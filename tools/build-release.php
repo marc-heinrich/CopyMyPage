@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Builds CopyMyPage release:
- *  - Zips each first-level extension in src/ (except _vendor_extensions)
+ *  - Zips each shipped first-level extension in src/
  *  - Optionally includes third-party vendor zips from src/_vendor_extensions
  *  - Assembles pkg_copymypage-<version>.zip in dist/
  *
@@ -19,6 +19,8 @@ use ZipArchive;
 
 final class BuildRelease
 {
+    private const HISTORICAL_PAYPAL = 'plg_dpcalendarpay_copymypagepaypal';
+
     /** @var string */
     private $root;
 
@@ -52,7 +54,8 @@ final class BuildRelease
         $src = $this->root . '/src';
 
         foreach (scandir($src) ?: [] as $entry) {
-            if ($entry === '.' || $entry === '..' || $entry === '_vendor_extensions') {
+            if ($entry === '.' || $entry === '..' || $entry === '_vendor_extensions'
+                || $entry === self::HISTORICAL_PAYPAL) {
                 continue;
             }
 
@@ -188,7 +191,8 @@ final class BuildRelease
                     continue;
                 }
 
-                if (strtolower($f->getExtension()) !== 'zip') {
+                if (strtolower($f->getExtension()) !== 'zip'
+                    || $f->getFilename() === self::HISTORICAL_PAYPAL . '.zip') {
                     continue;
                 }
 

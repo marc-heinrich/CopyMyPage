@@ -2,6 +2,7 @@
  * @package     Joomla.Site
  * @subpackage  Components.CopyMyPage
  * @license     GNU General Public License version 3 or later
+ * @version     0.0.23
  */
 (function (window, document, Joomla) {
     'use strict';

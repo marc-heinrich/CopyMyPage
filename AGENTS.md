@@ -218,7 +218,13 @@ Normale CSS- und JavaScript-Quelldateien werden zuerst bearbeitet. Zugehörige M
 
 Source und Min müssen funktional denselben Stand enthalten.
 
-WebAsset- beziehungsweise `joomla.asset.json`-Revisionen nicht routinemäßig für jede Einzeländerung erhöhen. Nur anpassen, wenn der aktuelle Release-/Cache-Vertrag dies erfordert; dann alle betroffenen Referenzen konsistent halten.
+`@since` ist optionale Dokumentation für die Einführung oder eine bedeutsame historische Änderung. Für die aktuelle Version eines eigenen CSS- oder JavaScript-WebAssets mit fester Cache-Revision gilt:
+
+1. `@version` in der lesbaren Quelldatei ist der einzige verbindliche Versionswert. Bei Änderungen am ausgelieferten Code oder Styling die Revision dort erhöhen.
+2. Beim Erzeugen der Min-Datei `@version` aus der Quelle in einem erhaltenen Kommentar übernehmen, zum Beispiel `/*! @version 0.0.21 */`.
+3. Die Cache-Revision des Assets in `joomla.asset.json` übernimmt denselben Wert. Vor dem Paketbuild Quelle, Min-Datei und Registry abgleichen.
+
+Eigene Assets ohne feste Cache-Revision können den Joomla-Standard `auto` verwenden. Für Drittanbieter-Assets gelten die Hersteller-Versionen.
 
 Bei CSS bleibt zusätzlich verbindlich: In `calc()` müssen `+` und `-` von Leerzeichen umgeben sein. Nach Minifizierung auf beschädigte Formen wie `calc(var(--a)+var(--b))` oder `calc(var(--a)-1rem)` prüfen.
 
