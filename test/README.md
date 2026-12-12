@@ -30,6 +30,22 @@ Eine frische Repositorykopie allein enthält die Joomla-/DPCalendar-Laufzeitbibl
 
 ## Ausführung aus dem Repository-Hauptverzeichnis
 
+### PHP-CLI-Profil initialisieren
+
+Vor PHP-Regressionstests eine separate PowerShell-Testsitzung mit dem lokalen TEST-Profil starten. Die Initialisierung gilt auch für PHP-Kindprozesse und für ein aus der Testshell gestartetes `php -S`.
+
+```powershell
+$cmpRuntime = 'C:\wamp\copymypage-test-runtime'
+$cmpTestPhp = 'C:\wamp\bin\php\php8.4.28\php.exe'
+$env:PHP_INI_SCAN_DIR = "$cmpRuntime\cli\ini"
+$env:TEMP = "$cmpRuntime\cli\tmp"
+$env:TMP = $env:TEMP
+$env:TMPDIR = $env:TEMP
+& $cmpTestPhp --ini
+```
+
+Die Ausgabe muss `99-test-runtime.ini` als zusätzlich geladene Datei zeigen. PHP-Kindprozesse mit `-n` übernehmen die Temp-Umgebung auch ohne INI. Explizite `-d`-Overrides der jeweiligen Fixture und `stderr`-Umleitungen bleiben auf ihre verifiziert isolierten Ziele beschränkt. Vor schreibenden Tests gelten die Laufzeitmessungen und Freigaben aus [AGENTS.md, Abschnitt 2](../AGENTS.md#2-entwicklungsumgebung-und-pfade). Alle folgenden Aufrufe laufen in dieser Testsitzung. Nach den Tests die Sitzung schließen.
+
 Offline-JavaScript-Test mit kontrollierter Uhr und simuliertem DOM:
 
 ```powershell
@@ -39,7 +55,6 @@ Offline-JavaScript-Test mit kontrollierter Uhr und simuliertem DOM:
 PHP-Tests ohne persistente Joomla-Datenbank:
 
 ```powershell
-$cmpTestPhp = 'C:\wamp\bin\php\php8.4.28\php.exe'
 $cmpTestDisabledIo = 'curl_exec,curl_multi_exec,fsockopen,pfsockopen,stream_socket_client,mail'
 
 & $cmpTestPhp -d xdebug.mode=off -d zend.exception_ignore_args=1 -d allow_url_fopen=0 -d "disable_functions=$cmpTestDisabledIo" test/com_copymypage/ticket-cart-server-time.php
@@ -164,7 +179,7 @@ Für die Generation-2-Messung wurden die vorhandenen Betriebs- und Wrapper-Tests
 
 ```powershell
 $env:CMP_WEBCRON_TEST_DIR = "$cmpWork/webcron"
-$env:TMPDIR = '/c/wamp/www/joomla6_test/tmp'
+$env:TMPDIR = '/c/wamp/copymypage-test-runtime/cli/tmp'
 & $cmpPhp @cmpIo "$cmpWork/phase2-operations/operations-test.php"
 & 'C:/Program Files/Git/bin/bash.exe' "$cmpWork/phase2-operations/wrapper-test.sh"
 ```
