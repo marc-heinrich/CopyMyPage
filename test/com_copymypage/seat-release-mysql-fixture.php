@@ -14,13 +14,17 @@ function seatTask621(): void
     $taskPlugin=$options['seat-task-plugin'] ?? JPATH_ROOT.'/'.$path;
     $actual=is_file($taskPlugin) ? hash_file('sha256',$taskPlugin) : false;
     if ($GLOBALS['installedCandidate189']) {
-        verifyN189(is_string($actual) && realpath($taskPlugin)===realpath(JPATH_ROOT.'/'.$path),
-            'Seat release must use the task plugin from the isolated candidate.');
+        // Independently recorded in the #194 transfer inventory in dev0.0.29.md.
+        $expected='a911bed5d396b467d7fdda0e8df0e13a076435c39da090dbe18e20e91d0e6db6';
+        verifyN189($actual===$expected && realpath($taskPlugin)===realpath(JPATH_ROOT.'/'.$path),
+            'Seat release must use the reviewed #194 task plugin from the isolated candidate.');
     } else {
         require_once dirname(__DIR__,2).'/tools/hetzner-webcron/scheduler-central.php';
         verifyN189(in_array($actual,sourceGuards()[$path],true),'Exact qualified task plugin revision');
     }
     require $taskPlugin;
+    verifyN189((new ReflectionClass(Joomla\Plugin\Task\CopyMyPage\Extension\CopyMyPage::class))->getFileName()===realpath($taskPlugin),
+        'The seat release task class was loaded from another source.');
     $plugin=new Joomla\Plugin\Task\CopyMyPage\Extension\CopyMyPage(['name'=>'copymypage','type'=>'task'],
         $container->get(PaymentReconciliationService::class),null,null,$container->get(ReservationCleanupService::class));
     $plugin->setApplication($app);

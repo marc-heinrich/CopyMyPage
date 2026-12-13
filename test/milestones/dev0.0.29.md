@@ -1,5 +1,81 @@
 # CopyMyPage dev0.0.29
 
+## Issue #195 · Lokale Regressionsabnahme Phase 4 · 13.12.2026
+
+**LOCAL ACCEPTANCE PASSED** für den nativen DPCalendar-Kompatibilitätskandidaten im verifiziert isolierten lokalen Testlabor.
+
+Die aktuelle `AGENTS.md` von `main` und die lokale Regeldatei hatten denselben Git-Blob `0cc85504dbcdda4024e54429fe01d424a7c01817`. Testumgebung waren das verifiziert isolierte TEST unter `C:/wamp/www/joomla6_test`, das private PHP-CLI-Profil unter `C:/wamp/copymypage-test-runtime` und das ausschließlich lokale Schema `joomla_db_test`. Geprüft wurden PHP 8.4.28, HTTP-Upload, Tempdatei, Session und Logging, CLI-Kindprozesse einschließlich `-n`, `-d` und stderr sowie die gesperrten alternativen TEST-Zugänge. Alle Zahlungs- und Mailproben verwendeten synthetische Daten und I/O-Grenzen. [Issue #195](https://github.com/marc-heinrich/CopyMyPage/issues/195)
+
+### Transferinventar und Kandidatenintegrität
+
+Die fünf Dateien wurden bytegleich zum Phase-3-Bericht in jeder Kombination geladen. Der Prüftreiber protokolliert die Klassenpfade per Reflection und den SHA-256 des Katalogs. Nur diese fünf Dateien bilden die spätere gemeinsame Übernahmeeinheit. Die Pfade gelten relativ zu `C:/wamp/www/joomla6_test/` für die Quelle und zu `C:/wamp/www/joomla6/` für das gesondert freizugebende Ziel.
+
+| Relativer Pfad | Ausgang DEV und #194-Referenz | Kandidat Phase 3 und 4 |
+| --- | --- | --- |
+| `components/com_copymypage/src/Service/IntegrationSourceProfiles.php` | `9a9637f7f956fa3c96d1bb4905307a489040e78163796d4bacbfe4e55899fc67` | `19c4f539238e49898823db8d39f448acbf7958bb675d89dd1e208074c8bc4ed0` |
+| `components/com_copymypage/src/Service/PaymentIntegrationContract.php` | `045b05881c7960b5243a6f0a3a090d8c6023636e1f54739b8f7eac40b41935f2` | `63f5dbb3f0e999e4488ff3c9e60f6c8d7958cab9202d8284e42bd05cc9f19799` |
+| `components/com_copymypage/src/Service/OrderCheckoutService.php` | `67062554a2bf30046e45c390197523599eba5a0f0471bcffcf8d59383380392d` | `d0416edfba1572cb419a0457ea52948c2ec4f78d1b8ae0509b95319e2d880cb9` |
+| `components/com_copymypage/src/Service/NativeReservationService.php` | `c339def0dbd5783627434c2265a82864c60a3ffc99abf01fae7260ba4bb1cc7a` | `1c8d4f43b2538f1d80d33624342f5af43790e084497904f2dfe6843d6b24e1b1` |
+| `components/com_copymypage/src/Service/integration-profiles.json` | `a8d8bfcedf82bfa818c75b02dea441f30312864076841e2ab9fa55081f202afb` | `f111003f85d4a1e5251444072bad6eff2767d1f7aeeb6bf6876229af580065f6` |
+
+### Historische installationsweite Hashabweichungen
+
+Die Sollwerte entstammen `C:/wamp/www/joomla6_test/components/com_copymypage/src/Service/integration-integrity.json`, SHA-256 `5cbe229626cb300084a007eec7e452f92564fcda0b3f6c73365ff208d01312a8`. Alle neun Sollwerte sind im archivierten, gehärteten Phase-2-Quellbaum `tmp/cmp-update-robust/core-6.2.2` bytegleich vorhanden. Die Abweichungen sind inhaltlich und bleiben auch nach Zeilenende-Normalisierung bestehen. Acht Dateien lassen sich dem schlanken #194-Stand beziehungsweise dessen gezielter Phase-3-Fortführung zuordnen. Der Katalog blieb bytegleich. Die nativen DPCalendar-Verträge werden separat am jeweiligen Einstieg anhand qualifizierter Herstellertupel geprüft. [#194-Transferinventar](#isolierte-paketprobe-vor-freigabe)
+
+| Vollständiger TEST-Pfad | Erwarteter SHA-256 | Tatsächlicher SHA-256 | Herkunft, Bedeutung und Maßnahme |
+| --- | --- | --- | --- |
+| [components/com_copymypage/src/Service/IntegrationSourceProfiles.php](C:/wamp/www/joomla6_test/components/com_copymypage/src/Service/IntegrationSourceProfiles.php) | `223f1152e26d8f1ae69502123144b52f782979bc05e838161387fa7982dc82a5` | `19c4f539238e49898823db8d39f448acbf7958bb675d89dd1e208074c8bc4ed0` | Der schlanke #194-Profilvergleich ersetzte die Phase-2-Fassung. Phase 3 ergänzte versionsgebundene native Tupel. Für alle nativen Grenzen relevant. Mit Vertragsprüfung und Katalog gemeinsam übernehmen. |
+| [components/com_copymypage/src/Service/PaymentIntegrationContract.php](C:/wamp/www/joomla6_test/components/com_copymypage/src/Service/PaymentIntegrationContract.php) | `05c381cb0aa90b48621a24dd0b71069e247074d71097d5b0b076aa196baaca4a` | `63f5dbb3f0e999e4488ff3c9e60f6c8d7958cab9202d8284e42bd05cc9f19799` | Der schlanke #194-Vertrag löste den früheren Generationsvertrag ab. Phase 3 ergänzt die native Zulassung je Einstieg. Für Checkout, Mail und Löschung relevant. Mit Profilbibliothek und Katalog gemeinsam übernehmen. |
+| [components/com_copymypage/src/Service/OrderCheckoutService.php](C:/wamp/www/joomla6_test/components/com_copymypage/src/Service/OrderCheckoutService.php) | `2d526c4eb5543c95682baa0771941256cb3855b4b4f7960acd026bb2ce329e6d` | `d0416edfba1572cb419a0457ea52948c2ec4f78d1b8ae0509b95319e2d880cb9` | Der #194-Checkout wurde von der alten Generation entkoppelt. Phase 3 ergänzt den Dispatcher und die typisierte Providerliste. Für Vorschau und Commit relevant. Ausschließlich den geprüften Kandidaten übernehmen. |
+| [components/com_copymypage/src/Service/PayPalPaymentService.php](C:/wamp/www/joomla6_test/components/com_copymypage/src/Service/PayPalPaymentService.php) | `d14fa49e68fe08b4b518b3987e5bc6f53640178f539d87187941fc472e8197ed` | `7623f9d1de65e4b71c58bf664dc2c6408176864d3b7772fa503c40e44c80ce1b` | Die Abweichung liegt bytegleich auch in DEV. Ein Diff zum #194-Archiv belegt entfallene bzw. veränderte Aufrufe eigener Zahlungs- und Recovery-Guards. Der zeitliche Ursprung dieser lokalen Fassung ist offen. Der historische Dienst ist sicherheitsrelevant und fachlich separat zu klären. Keine Aufnahme in den nativen Transfer. |
+| [components/com_copymypage/src/Service/PaymentMailScope.php](C:/wamp/www/joomla6_test/components/com_copymypage/src/Service/PaymentMailScope.php) | `311c4423fdbe5f5d07da5efc462240d5d387a48d71f68aaa45ce766551e81295` | `b2443a3f92d897ee65508d8b7e53e67106bd719b52a35a508d0e27d8309c954b` | Bytegleich mit dem #194-Stand. Erhält die Mailgrenze bei kostenlosen nativen Buchungen und Versand nach Commit. Der geprüfte Dienst bleibt Voraussetzung, sein Bytebestand braucht keine erneute Übernahme. |
+| [components/com_copymypage/src/Service/NativeCleanupTask.php](C:/wamp/www/joomla6_test/components/com_copymypage/src/Service/NativeCleanupTask.php) | `2a41dbd720dcf0211d49fa59f7ed4df4ceebc3628f95f03ffee1f5041bbfdfb7` | `4043e37bbe6bdd676693adbf986a0fc2c59212365c15ca14b7e98f8127de7474` | Bytegleich mit dem #194-Stand. Prüft echte ACL, Locks und den konkreten Freigabewert vor der nativen Buchungslöschung. Vorhandenen Stand prüfen und den älteren Hash nicht als aktuelle Task-Freigabe verwenden. |
+| [components/com_copymypage/src/Service/ReservationCleanupService.php](C:/wamp/www/joomla6_test/components/com_copymypage/src/Service/ReservationCleanupService.php) | `c2d786a7a3a2c26229e512307c76f96d0e70353971ec1f625c8f8b910c03008b` | `0148d94949661c4274e5f42f0943423f5a9e71708e6afca7de66a4ab89f4ea59` | Bytegleich mit dem #194-Stand. Koppelt Buchungslöschung, Inventar und Audit und enthält die unabhängige Sitzfreigabe. Vorhandenen Stand gegen die Abnahme prüfen. |
+| [plugins/system/copymypage/src/Extension/CopyMyPage.php](C:/wamp/www/joomla6_test/plugins/system/copymypage/src/Extension/CopyMyPage.php) | `6243029c1441d40211f741e1fd11b3c48522aa7adcba8755f2bafeecd35a96ab` | `7e71d276d567771fbfa0ac02e213ab6c0db0fc6bbf482eb778c01d2ffed5344a` | Bytegleich mit dem #194-Stand. Der native AJAX-Webcron prüft Exklusivität, Update-Marker und zulässige Routinen. Zahlungs- und Löschguards liegen weiter an den Fachgrenzen. Vorhandenen Stand prüfen. |
+| [plugins/task/copymypage/src/Extension/CopyMyPage.php](C:/wamp/www/joomla6_test/plugins/task/copymypage/src/Extension/CopyMyPage.php) | `351cd75e216f6bf91cb661cb6d9ebf8768c7ca942c04aa757ce95b44469658d6` | `a911bed5d396b467d7fdda0e8df0e13a076435c39da090dbe18e20e91d0e6db6` | Bytegleich mit dem #194-Transferinventar, zusätzlich in DEV bestätigt. Der native Sitzfreigabetask lädt den Dienst im dafür vorgesehenen Pfad. Erwartungswert nur in der Test-Fixture belegen, produktiven Katalog unverändert lassen. |
+
+`NativeReservationService.php` ist die zusätzliche Abweichung seit Phase 3. Das alte Soll `c339def0dbd5783627434c2265a82864c60a3ffc99abf01fae7260ba4bb1cc7a` entspricht dem DEV-Stand. Der Kandidat prüft die Zulassung vor dem dauerhaften Zahlungsstart. Die historischen Dienste unterliegen weiterhin ihren bisherigen Eintrittsbedingungen. Die alte installationsweite Generation erhält durch die native Qualifikation keine Freigabe.
+
+### Startseite in TEST
+
+Es gab im Frontend keinen Menüeintrag mit `home=1`. Eintrag 325 war veröffentlicht, öffentlich und auf `de-DE` gesetzt. Sprachfilter und sprachabhängige Routen waren aus. Joomla sucht in diesem Zustand den Standard für `*`. SEF und Rewrite waren aus, `live_site` leer und der direkte Aufruf von Eintrag 325 lieferte HTTP 200. Ausschließlich dieser Eintrag wurde im TEST-Schema auf `home=1, language='*'` gesetzt. Anschließend antworteten `/` und `index.php?Itemid=325` jeweils mit HTTP 200. Rücksetzung in TEST ist für Eintrag 325 mit `home=0, language='de-DE'` möglich.
+
+### Regressionsmatrix und unabhängiger Review
+
+| Joomla | DPCalendar | Vollständig mysqli | Vollständig PDO MySQL |
+| --- | --- | ---: | ---: |
+| 6.2.0 | 10.12.4 | 617 | 617 |
+| 6.2.1 | 10.12.4 | 617 | 617 |
+| 6.2.2 | 10.12.4 | 617 | 617 |
+| 6.2.2 | 11.0.0 | 617 | 617 |
+
+Je Kombination und Treiber bestanden zusätzlich kostenloser Checkout (12 Assertions), kostenpflichtiger nativer Checkout mit Commit-Mail und ICS (18), unabhängige Sitzfreigabe (11), Task-Freigabe (22) und die Kompatibilitätsablehnung (29 unter 10.12.4, 30 unter 11.0.0). Die vollständige Matrix enthält die unabhängigen 195-EUR-Provider-Assertions. Der bezahlpflichtige Einzeltest prüft 65 EUR. Die Erwartungswerte stammen aus den jeweiligen Fixtures und werden mit Betrag und Währung des Original-Provider-Requests verglichen.
+
+- Der Generationsheader gehört zum früheren privaten Runner. Die aktuelle #194-Suite prüft Webcron-Einschaltung, Exklusivität zum Lazy Scheduler, Joomla-Schlüssel, erlaubten Routinenumfang und den Aufruf des nächsten fälligen Tasks ohne `id`. Die Tests der früheren Generation bleiben über `--runner` erreichbar. [Aktuelle Betriebsanleitung](../../tools/hetzner-webcron/README.md#aktuelle-betriebsanleitung-für-den-nativen-webcron) · [Issue #194](https://github.com/marc-heinrich/CopyMyPage/issues/194)
+- Für den unabhängigen Sitzfreigabetask sichert die Fixture den kanonischen Klassenpfad und den separat im #194-Transferinventar belegten Taskplugin-SHA `a911bed5d396b467d7fdda0e8df0e13a076435c39da090dbe18e20e91d0e6db6`. Der Pfadnachweis allein aus Phase 3 war für die Byteidentität unzureichend. Die Routine verwendet ihren vorhandenen Joomla- und Schemavertrag.
+- Fehlender, falscher und nach einer Definitionsänderung veralteter Freigabewert ergaben je Exit 5 und unveränderte Geschäftsdaten. Die Prüfung kontrollierte ihre konkrete native Logmeldung. Die Negativsuite läuft ohne automatische Testfreigabe. Die positive Suite legt die Freigabe ausschließlich in der prozessprivaten Konfiguration ab.
+- Fremde und gemischte Herstellerquellen, veraltete Schemametadaten, verspätete Callbacks, parallele Starts, unerlaubte Löschung und erzwungene Auditfehler wurden abgewiesen beziehungsweise zurückgerollt. Historische Einstiegspunkte blieben auch nach Wiederherstellung der korrekten Hersteller-Metadaten gesperrt. Der native Vertrag wurde danach wieder zugelassen. [Testbefehle und Grenzen](../README.md#native-kompatibilität-für-issue-195)
+
+### Herstellervergleich
+
+Die DPCalendar-11-Installation weist 2.342 bytegleiche Herstellerdateien einschließlich der nativen DPCalendar- und PayPal-Plugins auf. Darunter sind alle 32 kommerziellen Quellpfade und die 28 eindeutigen Dateien der nativen Verträge. Der dokumentierte Altpfad `AdministratorService.php` ist entfernt. Die drei Dompdf-Laufzeitdateien blieben erhalten. Ein allein im Archiv vorhandenes `.gitkeep` gehört nicht zum manifestierten Paketinhalt. Alle drei DPCalendar-10-Quellbäume bestätigten dieselben 21 Vertragsdateien gegen die Core- und Taskarchive und die installierte PayPal-Referenz. Die Hashes und Klassenpfade wurden vor Entfernung der temporären Referenzbäume erfasst.
+
+### Browser und ergänzende Webcron-Probe
+
+Playwright lief mit Joomla 6.2.2 und DPCalendar 11.0.0 auf einer bytegleichen, per Loopback erreichbaren Kopie. Nur die synthetische Site verwendete einen eigenen Tabellenpräfix, deaktivierte Geokodierung, deaktivierten E-Mail-Versand und eine Testbindung des originalen PayPal-Plugins an einen simulierten HTTP-Transport. PHP blockierte ausgehende HTTP- und Mailfunktionen. Der Browser war auf den lokalen Testursprung beschränkt. Der originale Provider erhielt die Bestellung über 65,00 EUR. Die Simulation leitete zur lokalen Freigabegrenze weiter.
+
+Der Browser prüfte für beide Veranstaltungen jeweils fünf Tickets, Sitzplatzwahl und Reservierung, Warenkorb, Rechnungsdaten, den tatsächlich gerenderten Bedingungslink und die Endpreise 0,00 EUR und 65,00 EUR. Der kostenlose Bestell-POST erzeugte eine aktive Buchung. Die Browserprobe bestätigte nach dem Weiterleitungs-Timeout die zugehörige Statusseite mit HTTP 200 und „Buchung abgeschlossen“ über die erzeugte Buchungs-UID. Bei der bezahlpflichtigen Bestellung folgte der Browser der echten nativen Zahlroute bis zur simulierten PayPal-Freigabe. Die Datenbank bestätigte pro Bestellung eine native Buchung, fünf Tickets und fünf Sitzbindungen. Die bezahlpflichtige Bestellung blieb in Status 3 mit simuliertem Start-Claim. Rückkehr, Abbruch, Capture und Mail wurden separat in der CLI-Matrix geprüft.
+
+Ein synthetischer Joomla-Update-Marker im temporären Browserbaum erbrachte für den aktuellen nativen Webcron HTTP 503. Die Gegenprobe vor dem Anlegen des Markers ließ die Anfrage zu. Der Marker wurde anschließend entfernt.
+
+### Abschlusskontrolle und Grenzen
+
+PHP-Lint war für alle vier Kandidaten-PHP-Dateien und alle fünf begutachteten PHP-Regressionsdateien erfolgreich. Die zwölf nachgemessenen DEV-Dateien einschließlich Konfiguration, Katalog und überprüfter Anwendungsdateien waren bytegleich zum Ausgangsstand. In TEST blieb ausschließlich die Routingkorrektur an Menüpunkt 325 zurück. Beide tatsächlichen PayPal-Plugins, Scheduler-Tasks und Joomla-Mail blieben deaktiviert. Die Zählung der vorhandenen Benutzer, Buchungen und Tickets ergab weiterhin 3, 1 und 1.
+
+Der temporäre Loopback-Server wurde beendet. Die synthetischen Tabellen, die Testfreigaben, der Browserbaum, die drei vorbereiteten Joomla-Referenzbäume und privaten Diagnoseartefakte wurden aus ihren Laufzeitpfaden entfernt. Der erneute Abgleich zeigte keine synthetischen Tabellen mit den für Phase 4 benutzten Präfixen.
+
+Die Browserabnahme wurde auf Joomla 6.2.2 mit DPCalendar 11.0.0 ausgeführt. Die älteren Joomla-Stände sind durch die CLI-Integrationsmatrix belegt. Echtzahlungen, PayPal-Sandbox, reale SMTP-Zustellung, Updates mit parallelen Produktiv-Workern und die Hetzner-Umgebung bleiben außerhalb dieser Abnahme. Eine spätere autoritative Übernahme braucht die gesonderte Phase-5-Freigabe. Der historische Integritätskatalog und der eigene Zahlungsweg bleiben separat zu beurteilen.
+
 ## Finale Releasevorbereitung · 04.12.2026
 
 **PASS. DEV und Repository sind für den Maintainer-Build von 0.0.29 vorbereitet.** Der freigegebene Paketpatch entspricht dem isoliert getesteten Kandidaten. Das Paketmanifest deklariert 14 Erweiterungen. Das Build-Skript überspringt das historische CopyMyPage-PayPal-Plugin sowohl beim Erzeugen der Teilarchive als auch beim Einsammeln eines bereits vorhandenen Teilarchivs mit diesem Namen. Die historischen Plugin-Quellen und die installierte Plugin-Version `0.0.28` sind anhand des SHA-256-Abgleichs bestätigt. Die Versionsanhebung betrifft die Dateien. Joomla aktualisiert seine Erweiterungsregistrierung bei der späteren Paketinstallation. [Freigegebener Paketpatch](/C:/Users/User/Documents/CopyMyPage-private/reports/dev0.0.29-paketvertrag-vorschlag.diff)

@@ -42,7 +42,7 @@ final class LabLookupFactory extends NativeFixtureFactory189
 function completeFreeCheckout621(bool $paid = false): void
 {
     global $db,$app,$container,$factory,$connectionOptions,$driverClass,$loader;
-    [, $provider, , $dispatcher] = checkoutEnvironment189();
+    [, $provider, , $dispatcher] = checkoutEnvironment189($paid ? '65.00' : '195.00');
     $container->share(Joomla\CMS\HTML\Registry::class,new Joomla\CMS\HTML\Registry(),true);
     require_once JPATH_ROOT.'/components/com_copymypage/src/Service/PaymentIntegrationContract.php';
     $other=new $driverClass($connectionOptions);$other->connect();

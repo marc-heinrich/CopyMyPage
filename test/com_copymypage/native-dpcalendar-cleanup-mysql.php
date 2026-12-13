@@ -9,7 +9,7 @@
  * --core-root=... selects Joomla and DPCalendar classes from an isolated core tree under the test root.
  * --checkout-only limits the run; --runner=... adds the central runner matrix.
  * --runner-expect=qualified exercises the current full guard; the default tests archive rejection.
- * --suite=payment-mail|free-checkout|native-paid-checkout|seat-release|compatibility-rejection selects a focused fixture.
+ * --suite=payment-mail|free-checkout|native-paid-checkout|seat-release|compatibility-rejection|task-approval selects a focused fixture.
  * --seat-task-plugin=... optionally selects a qualified revision for the seat-release fixture.
  * --cleanup-candidate=.../ReservationCleanupService.php tests that installed class instead of repository src/.
  * Concurrency uses two real connections without launching helper processes.
@@ -40,7 +40,7 @@ if (strtolower($testRoot189)!=='c:/wamp/www/joomla6_test' ||
 require $coreRoot189.'/libraries/src/Version.php';
 define('JVERSION',(new Joomla\CMS\Version())->getShortVersion());
 define('JPATH_BASE',$coreRoot189);
-if (isset($candidateOptions189['simulate-task-approval'])) {
+if (isset($candidateOptions189['simulate-task-approval']) || ($candidateOptions189['suite']??null)==='task-approval') {
     $runtime=realpath('C:/wamp/copymypage-test-runtime/cli/tmp');
     if (!isset($candidateOptions189['installed-candidate']) || $runtime===false || realpath(sys_get_temp_dir())!==$runtime) {
         throw new RuntimeException('Synthetic task approval requires the isolated CLI profile and installed candidate.');
@@ -100,6 +100,9 @@ if ($installedCandidate189) {
         }
         echo 'SOURCE ',$actual,' SHA-256 ',hash_file('sha256',$actual),PHP_EOL;
     }
+    $catalog=realpath($coreRoot189.'/'.IntegrationSourceProfiles::SITE_CATALOG);
+    if ($catalog===false) { throw new RuntimeException('Candidate profile catalog is missing.'); }
+    echo 'SOURCE ',$catalog,' SHA-256 ',hash_file('sha256',$catalog),PHP_EOL;
 }
 
 $cleanupCandidate189=realpath($candidateOptions189['cleanup-candidate'] ?? ($installedCandidate189
@@ -257,11 +260,12 @@ if (!in_array($runnerExpectation,['archive-rejection','qualified'],true) ||
     throw new RuntimeException('Select a valid runner expectation together with --runner.');
 }
 $suite=$options['suite'] ?? null;
-if (($suite!==null && (!in_array($suite,['payment-mail','free-checkout','native-paid-checkout','seat-release','vendor-block','provider-install','compatibility-rejection'],true) ||
+if (($suite!==null && (!in_array($suite,['payment-mail','free-checkout','native-paid-checkout','seat-release','vendor-block','provider-install','compatibility-rejection','task-approval'],true) ||
     isset($options['checkout-only']) || isset($options['baseline']))) ||
     (isset($options['seat-task-plugin']) && $suite!=='seat-release') ||
     ($suite==='vendor-block' && (!$installedCandidate189 || $coreRoot189!==$testRoot189)) ||
-    (in_array($suite,['compatibility-rejection','native-paid-checkout'],true) && !$installedCandidate189)) {
+    (in_array($suite,['compatibility-rejection','native-paid-checkout','task-approval'],true) && !$installedCandidate189) ||
+    ($suite==='task-approval' && isset($options['simulate-task-approval']))) {
     throw new RuntimeException('Invalid focused suite options.');
 }
 $driver=$options['driver'] ?? 'mysqli';
@@ -411,10 +415,48 @@ function schedulerRunN189(): bool {
 function approveSyntheticTask189(object $task): void
 {
     if (!isset($GLOBALS['candidateOptions189']['simulate-task-approval'])) { return; }
+    writeSyntheticTaskApproval189($task);
+}
+
+function writeSyntheticTaskApproval189(object $task): void
+{
     $definition=hash('sha256',$task->created_by.'|'.$task->params.'|'.$task->execution_rules.'|'.$task->cron_rules);
     $approval=$task->id.':'.$definition;
     verifyN189(file_put_contents(JPATH_CONFIGURATION.'/.cmp-native-cleanup-approved',$approval)===strlen($approval),
         'Could not write synthetic task approval.');
+}
+
+function taskApprovalRejection189(): void
+{
+    global $db;
+    $approval=JPATH_CONFIGURATION.'/.cmp-native-cleanup-approved';
+    Joomla\CMS\Log\Log::addLogger(['logger'=>'formattedtext'],Joomla\CMS\Log\Log::ALL,['task189']);
+    foreach (['missing','wrong','changed'] as $case) {
+        checkoutEnvironment189();
+        $GLOBALS['cleanupMessages189']=[];
+        try {
+            verifyN189(!file_exists($approval),'Unexpected approval from another test.');
+            if ($case==='wrong') {
+                $wrong='189:'.str_repeat('0',64);
+                verifyN189(file_put_contents($approval,$wrong)===strlen($wrong),'Cannot prepare wrong approval digest.');
+            }
+            if ($case==='changed') {
+                writeSyntheticTaskApproval189($db->setQuery('SELECT * FROM #__scheduler_tasks WHERE id=189')->loadObject());
+                $params=json_decode($db->setQuery('SELECT params FROM #__scheduler_tasks WHERE id=189')->loadResult(),true);
+                $params['deletions_date']='-90 minutes';
+                $db->setQuery('UPDATE #__scheduler_tasks SET params='.$db->quote(json_encode($params,JSON_THROW_ON_ERROR)).' WHERE id=189')->execute();
+            }
+            $before=snapshotN189(false);
+            verifyN189(!schedulerRunN189() && snapshotN189(false)===$before,
+                'Task approval rejection changed business state: '.$case);
+            verifyN189((int)$db->setQuery('SELECT last_exit_code FROM #__scheduler_tasks WHERE id=189')->loadResult()===5
+                && str_contains(implode("\n",$GLOBALS['cleanupMessages189']),'CMP native cleanup task definition requires explicit approval.'),
+                'The native approval guard did not report the expected rejection: '.$case);
+        } finally {
+            if (is_file($approval)) { unlink($approval); }
+        }
+    }
+    echo 'RESULT task approval rejection: ',$GLOBALS['assertionsN189']," assertions; missing, wrong and stale\n";
 }
 
 function compatibilityRejection189(string $comparison): void
@@ -490,6 +532,16 @@ function compatibilityRejection189(string $comparison): void
     verifyN189($blocked && snapshotN189(false)===$before,'An unqualified callback changed payment state.');
     verifyN189(!class_exists(Joomla\Plugin\DPCalendarPay\CopyMyPagePayPal\Extension\CopyMyPagePayPal::class,false),
         'The historical CopyMyPage provider was loaded.');
+    $db->setQuery('UPDATE #__extensions SET manifest_cache='.$db->quote(json_encode(['version'=>$version],JSON_THROW_ON_ERROR))
+        .' WHERE extension_id=101')->execute();
+    verifyN189(PaymentIntegrationContract::assertEntry('native_payment')===$version,
+        'The qualified stand did not regain admission after restoring its metadata.');
+    foreach (['owned_checkout','owned_provider','provider_installer','owned_cleanup','payment_recovery','finalization'] as $entry) {
+        $blocked=false;
+        try { PaymentIntegrationContract::assertEntry($entry); }
+        catch (RuntimeException $error) { $blocked=str_contains($error->getMessage(),'integration blocked ['.$entry.']'); }
+        verifyN189($blocked,'The isolated native candidate unexpectedly admitted a historical entry: '.$entry);
+    }
     if ($version==='11.0.0') {
         $legacy=IntegrationSourceProfiles::inspect($coreRoot189,$registry,'booking_mail',scopeOnly:true);
         verifyN189($legacy['issue']['invariant']==='source_profile_unknown_or_mixed',
@@ -702,6 +754,7 @@ try {
         case 'free-checkout': completeFreeCheckout621(); return;
         case 'native-paid-checkout': completeFreeCheckout621(true); return;
         case 'compatibility-rejection': compatibilityRejection189($options['comparison-root'] ?? ''); return;
+        case 'task-approval': taskApprovalRejection189(); return;
         case 'seat-release': seatTask621(); return;
         case 'provider-install':
             require JPATH_ROOT.'/plugins/dpcalendarpay/copymypagepaypal/script.php';

@@ -188,7 +188,7 @@ Bei kompatiblen Ständen wird `healthy` erwartet. Eine offene Joomla-Installatio
 
 ## Native Kompatibilität für Issue #195
 
-Für beide Durchläufe gilt die oben beschriebene CLI-Initialisierung. Der reguläre Testroot enthält Joomla 6.2.2 und DPCalendar 11.0.0. Für DPCalendar 10.12.4 einen separaten verifizierten Joomla-6.2.2-Quellbaum unter TEST-`tmp/` verwenden. Beide Bäume benötigen denselben isolierten CopyMyPage-Kandidaten und die zur jeweiligen DPCalendar-Version gehörenden originalen Task- und PayPal-Plugins.
+Für die Durchläufe gilt die oben beschriebene CLI-Initialisierung. Der reguläre Testroot enthält Joomla 6.2.2 und DPCalendar 11.0.0. Für DPCalendar 10.12.4 separate verifizierte Quellbäume für Joomla 6.2.0, 6.2.1 und 6.2.2 unter TEST-`tmp/` verwenden. Alle Bäume benötigen denselben isolierten CopyMyPage-Kandidaten und die zur jeweiligen DPCalendar-Version gehörenden originalen Task- und PayPal-Plugins.
 
 ```powershell
 $cmpPhp = 'C:/wamp/bin/php/php8.4.28/php.exe'
@@ -198,26 +198,34 @@ $env:PHP_INI_SCAN_DIR = "$cmpRuntime/cli/ini"
 $env:TEMP = "$cmpRuntime/cli/tmp"
 $env:TMP = $env:TEMP
 $env:TMPDIR = $env:TEMP
-$cmpTen = "$cmpLab/tmp/<verifizierter-10.12.4-Quellbaum>"
+$cmpWork = "$cmpLab/tmp/<verifizierte-10.12.4-Quellbäume>"
+$cmpTen = @('6.2.0','6.2.1','6.2.2' | ForEach-Object { "$cmpWork/core-$_" })
 $cmpIo = @(
     '-d','xdebug.mode=off','-d','zend.exception_ignore_args=1','-d','allow_url_fopen=0',
     '-d','disable_functions=curl_exec,curl_multi_exec,fsockopen,pfsockopen,stream_socket_client,socket_connect,socket_sendto,mail'
 )
-$cmpNative = @('test/com_copymypage/native-dpcalendar-cleanup-mysql.php','--installed-candidate','--simulate-task-approval')
-foreach ($cmpSource in $cmpLab,$cmpTen) {
-    $cmpPeer = if ($cmpSource -eq $cmpLab) { $cmpTen } else { $cmpLab }
-    foreach ($cmpSuite in '--suite=free-checkout','--suite=native-paid-checkout','--checkout-only','--suite=seat-release','--suite=compatibility-rejection') {
-        $cmpArgs = @("--core-root=$cmpSource",$cmpSuite)
-        if ($cmpSuite -eq '--suite=compatibility-rejection') { $cmpArgs += "--comparison-root=$cmpPeer" }
-        & $cmpPhp @cmpIo @cmpNative @cmpArgs
-        if ($LASTEXITCODE -ne 0) { throw "Native Regression fehlgeschlagen: $cmpSuite ($cmpSource)" }
+$cmpNative = @('test/com_copymypage/native-dpcalendar-cleanup-mysql.php','--installed-candidate')
+foreach ($cmpSource in @($cmpLab) + $cmpTen) {
+    $cmpPeer = if ($cmpSource -eq $cmpLab) { $cmpTen[-1] } else { $cmpLab }
+    foreach ($cmpDriver in 'mysqli','mysql') {
+        $cmpArgs = @("--core-root=$cmpSource","--driver=$cmpDriver")
+        & $cmpPhp @cmpIo @cmpNative @cmpArgs --suite=task-approval
+        if ($LASTEXITCODE -ne 0) { throw "Task-Freigabe fehlgeschlagen: $cmpSource ($cmpDriver)" }
+        foreach ($cmpSuite in '--suite=free-checkout','--suite=native-paid-checkout','--suite=seat-release','--suite=compatibility-rejection') {
+            $cmpFocused = @('--simulate-task-approval',$cmpSuite)
+            if ($cmpSuite -eq '--suite=compatibility-rejection') { $cmpFocused += "--comparison-root=$cmpPeer" }
+            & $cmpPhp @cmpIo @cmpNative @cmpArgs @cmpFocused
+            if ($LASTEXITCODE -ne 0) { throw "Native Regression fehlgeschlagen: $cmpSuite ($cmpSource, $cmpDriver)" }
+        }
+        & $cmpPhp @cmpIo @cmpNative @cmpArgs --simulate-task-approval
+        if ($LASTEXITCODE -ne 0) { throw "Native Löschmatrix fehlgeschlagen: $cmpSource ($cmpDriver)" }
     }
-    & $cmpPhp @cmpIo @cmpNative "--core-root=$cmpSource"
-    if ($LASTEXITCODE -ne 0) { throw "Native Löschmatrix fehlgeschlagen: $cmpSource" }
 }
 ```
 
-Der Treiber gibt Klassenpfade und SHA-256 der geladenen Kandidaten- und Herstellerdateien aus. `--simulate-task-approval` legt die Freigabe der synthetischen Task-Definition ausschließlich unter dem privaten CLI-Temporärpfad ab. Die Prüfungen verwenden zufällig präfixierte Tabellen in der isolierten Testdatenbank und simulierte PayPal- und SMTP-Grenzen. Sie benötigen weder HTTP-Routing noch aktivierte Zahlungsplugins oder Scheduler-Tasks der Testinstallation.
+Der Treiber gibt Klassenpfade und SHA-256 der geladenen Kandidaten- und Herstellerdateien aus. `--simulate-task-approval` legt die Freigabe der synthetischen Task-Definition ausschließlich unter dem privaten CLI-Temporärpfad ab. Die Suite `task-approval` prüft ohne automatische Freigabe den fehlenden, falschen und nach Definitionsänderung veralteten Freigabewert. Die Sitzfreigabe-Fixture prüft Pfad und separat dokumentierten SHA-256 des #194-Taskplugins. Die vollständige Matrix enthält die Checkout-Matrix mit unabhängigen PayPal-Sollwerten und den Zulassungsprüfungen des nativen Webcrons. Der Generationsheader gehört zum älteren privaten Runner, dessen Tests ausdrücklich über `--runner` gewählt werden.
+
+Die Prüfungen verwenden zufällig präfixierte Tabellen in der isolierten Testdatenbank und simulierte PayPal- und SMTP-Grenzen. Die HTTP-Browserabnahme erfolgt separat. Die CLI-Matrix benötigt keine aktivierten Zahlungsplugins oder Scheduler-Tasks der Testinstallation.
 
 ## Ergebnisse und Pflege
 

@@ -37,15 +37,19 @@ class CheckoutStatusHttp189 extends Joomla\Http\Http {
 class CheckoutVendorHttp189 implements DigitalPeak\ThinHTTP\ClientInterface {
     public int $creates=0;public int $captures=0;public int $gets=0;public array $createBody=[];
     public string $status='PAYER_ACTION_REQUIRED';public bool $timeout=false;
+    public function __construct(private readonly string $expectedTotal) {}
     public function post(string $url,$body,?string $userOrToken=null,?string $password=null,array $headers=[],array $options=[]): stdClass {
         if(str_ends_with($url,'/v1/oauth2/token')){return (object)['access_token'=>'SYNTHETIC','dp'=>(object)['info'=>(object)['http_code'=>200]]];}
         if(str_ends_with($url,'/v2/checkout/orders')){
             ++$this->creates;$this->createBody=json_decode($body,true);
+            $amount=$this->createBody['purchase_units'][0]['amount']??[];
+            verifyN189(($amount['value']??null)===$this->expectedTotal && ($amount['currency_code']??null)==='EUR',
+                'Original PayPal create request does not match the independent fixture total and currency.');
             return (object)['id'=>'SYNTHETICORDER189','status'=>'PAYER_ACTION_REQUIRED','links'=>[(object)['href'=>'https://example.invalid/self'],(object)['href'=>'https://example.invalid/approve']],'dp'=>(object)['info'=>(object)['http_code'=>201]]];
         }
         verifyN189(str_ends_with($url,'/SYNTHETICORDER189/capture'),'Unexpected vendor POST.');++$this->captures;
         if($this->timeout){throw new RuntimeException('Synthetic capture timeout.');}
-        $amount=$this->createBody['purchase_units'][0]['amount']['value'];
+        $amount=$this->expectedTotal;
         return json_decode(json_encode(['id'=>'SYNTHETICORDER189','status'=>'COMPLETED','purchase_units'=>[['payments'=>['captures'=>[['id'=>'SYNTHETICCAPTURE189','status'=>'COMPLETED','seller_receivable_breakdown'=>['gross_amount'=>['currency_code'=>'EUR','value'=>$amount],'paypal_fee'=>['value'=>'0.00'],'net_amount'=>['value'=>$amount]]]]]]],'dp'=>['info'=>['http_code'=>201]]]));
     }
     public function get(string $url,?string $userOrToken=null,?string $password=null,array $headers=[],array $options=[]): stdClass {
@@ -60,7 +64,7 @@ function walletOrder189(string $status='PAYER_ACTION_REQUIRED'): array {
     return ['id'=>'SYNTHETICORDER189','intent'=>'CAPTURE','status'=>$status,'payment_source'=>['paypal'=>['account_id'=>'SYNTHETICMERCHANT']],
         'purchase_units'=>[['description'=>'[19001] SYNTHETIC native checkout','payee'=>['merchant_id'=>'SYNTHETICMERCHANT'],'amount'=>['currency_code'=>'EUR','value'=>'195.00']]]];
 }
-function checkoutEnvironment189(): array {
+function checkoutEnvironment189(string $expectedTotal='195.00'): array {
     global $db,$app,$factory,$container,$actor;
     $http=new CheckoutStatusHttp189(walletOrder189());
     schedulerFixtureN189();[$app,$factory,$container,$actor]=nativeApp189($db,true,$http);bootSchedulerTaskN189(true);
@@ -71,7 +75,7 @@ function checkoutEnvironment189(): array {
     $dispatcher->addListener('onDPPaymentNew',[$system,'guardNativeProviderStart'],Joomla\Event\Priority::MAX);
     $dispatcher->addListener('onDPPaymentCallBack',[$system,'guardNativeProviderCallback'],Joomla\Event\Priority::MAX);
     $dispatcher->addListener('onContentBeforeSave',[$system,'guardNativeReservationSave'],Joomla\Event\Priority::MAX);
-    $client=new CheckoutVendorHttp189();
+    $client=new CheckoutVendorHttp189($expectedTotal);
     $vendor=newNativePayPal189(DigitalPeak\Plugin\DPCalendarPay\PayPal\Extension\PayPal::class,$dispatcher,
         ['name'=>'paypal','type'=>'dpcalendarpay','params'=>json_encode(['providers'=>[['id'=>73,'state'=>1,'sandbox'=>1,'rest_client_id'=>'SYNTHETIC','rest_secret'=>'SYNTHETIC']]])]);
     $vendor->setApplication($app);$vendor->setClientFactory(new class($client) implements DigitalPeak\ThinHTTP\ClientFactoryInterface {
@@ -256,16 +260,13 @@ function checkoutSchedulerMatrix189(): void {
             $dispatcher->addSubscriber($system);
             $dispatcher->addSubscriber($runner);
             $app->getInput()->set('hash','SYNTHETIC-WEBCRON');
-            $app->getInput()->set('id',(int)$db->setQuery('SELECT id FROM #__scheduler_tasks')->loadResult());
             $before = snapshotN189();
-            if (isset($GLOBALS['candidateOptions189']['simulate-task-approval'])) {
-                $blocked=false;
-                try { $dispatcher->dispatch('onAjaxRunSchedulerWebcron',new Joomla\Event\Event('onAjaxRunSchedulerWebcron')); }
-                catch (RuntimeException $error) { $blocked=str_contains($error->getMessage(),'Lazy Scheduler disabled'); }
-                verifyN189($blocked && snapshotN189()===$before,'Parallel Lazy Scheduler settings reached the Webcron task.');
-                Joomla\CMS\Component\ComponentHelper::getParams('com_scheduler')->set('lazy_scheduler.enabled',false);
+            if (!isset($GLOBALS['candidateOptions189']['runner'])) {
+                verifyNativeWebcronAdmission189($dispatcher);
                 $dispatcher->dispatch('onAjaxRunSchedulerWebcron', new Joomla\Event\Event('onAjaxRunSchedulerWebcron'));
             } else {
+                // The archived private generation runner still has its own historical contract.
+                $app->getInput()->set('id',189);
                 $_SERVER['HTTP_X_CMP_CRON_GENERATION'] = str_repeat('0',64);
                 try {
                     $dispatcher->dispatch('onAjaxRunSchedulerWebcron', new Joomla\Event\Event('onAjaxRunSchedulerWebcron'));
@@ -382,6 +383,36 @@ function centralRunnerMatrix189(): void {
     }
     verifyN189($calls===1,'Guarded central request was dispatched.');
     echo "PASS central simulation: native lock, durable-pending guard, budget and uncertain transport stop safely\n";
+}
+
+function verifyNativeWebcronAdmission189(Joomla\Event\Dispatcher $dispatcher): void
+{
+    global $app,$db;
+    $scheduler=Joomla\CMS\Component\ComponentHelper::getParams('com_scheduler');
+    $reject=static function(int $code,?string $reason=null) use($dispatcher): void {
+        $before=snapshotN189();
+        $blocked=false;
+        try {
+            $dispatcher->dispatch('onAjaxRunSchedulerWebcron',new Joomla\Event\Event('onAjaxRunSchedulerWebcron'));
+        } catch (Exception $error) {
+            $blocked=$error->getCode()===$code && ($reason===null || str_contains($error->getMessage(),$reason));
+        }
+        verifyN189($blocked && snapshotN189()===$before,'Webcron admission or unchanged-state assertion failed.');
+    };
+    $reject(503,'Lazy Scheduler disabled');
+    $scheduler->set('lazy_scheduler.enabled',false);
+    $scheduler->set('webcron.enabled',false);
+    $reject(503,'Webcron enabled');
+    $scheduler->set('webcron.enabled',true);
+    $app->getInput()->set('hash','SYNTHETIC-WRONG-KEY');
+    $reject(403);
+    $app->getInput()->set('hash','SYNTHETIC-WEBCRON');
+    $db->setQuery("UPDATE #__scheduler_tasks SET type='synthetic.out_of_scope' WHERE id=189")->execute();
+    try {
+        $reject(503,'outside the Joomla Webcron scope');
+    } finally {
+        $db->setQuery("UPDATE #__scheduler_tasks SET type='plg_task_dpcalendar_booking_deletions' WHERE id=189")->execute();
+    }
 }
 
 function schedulerLockThreshold621(): void
