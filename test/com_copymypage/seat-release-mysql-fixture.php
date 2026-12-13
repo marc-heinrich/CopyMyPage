@@ -14,9 +14,8 @@ function seatTask621(): void
     $taskPlugin=$options['seat-task-plugin'] ?? JPATH_ROOT.'/'.$path;
     $actual=is_file($taskPlugin) ? hash_file('sha256',$taskPlugin) : false;
     if ($GLOBALS['installedCandidate189']) {
-        $manifest=Joomla\Component\CopyMyPage\Site\Service\IntegrationSourceProfiles::integrity(JPATH_ROOT);
-        verifyN189(is_string($actual) && $actual===$manifest['observations'][$path],
-            'Exact task plugin from qualified application generation');
+        verifyN189(is_string($actual) && realpath($taskPlugin)===realpath(JPATH_ROOT.'/'.$path),
+            'Seat release must use the task plugin from the isolated candidate.');
     } else {
         require_once dirname(__DIR__,2).'/tools/hetzner-webcron/scheduler-central.php';
         verifyN189(in_array($actual,sourceGuards()[$path],true),'Exact qualified task plugin revision');

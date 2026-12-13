@@ -186,6 +186,39 @@ $env:TMPDIR = '/c/wamp/copymypage-test-runtime/cli/tmp'
 
 Bei kompatiblen Ständen wird `healthy` erwartet. Eine offene Joomla-Installation wird als `maintenance` mit abweichender registrierter Version sichtbar. Der Major-Update-Gegenlauf kann erwartetes `degraded` liefern. Die erwarteten Zulassungen sind pro Routine zu prüfen. Dieses Verfahren aktualisiert keine freigegebenen Profile. Der Linux-Test benötigt echtes Linux und verwendet bei gesetztem `CMP_WEBCRON_TEST_DIR` den angegebenen Kandidaten. Der Bash-Wrapper-Test mit Doubles prüft Argumente, Exitcodes und Protokollierung.
 
+## Native Kompatibilität für Issue #195
+
+Für beide Durchläufe gilt die oben beschriebene CLI-Initialisierung. Der reguläre Testroot enthält Joomla 6.2.2 und DPCalendar 11.0.0. Für DPCalendar 10.12.4 einen separaten verifizierten Joomla-6.2.2-Quellbaum unter TEST-`tmp/` verwenden. Beide Bäume benötigen denselben isolierten CopyMyPage-Kandidaten und die zur jeweiligen DPCalendar-Version gehörenden originalen Task- und PayPal-Plugins.
+
+```powershell
+$cmpPhp = 'C:/wamp/bin/php/php8.4.28/php.exe'
+$cmpLab = 'C:/wamp/www/joomla6_test'
+$cmpRuntime = 'C:/wamp/copymypage-test-runtime'
+$env:PHP_INI_SCAN_DIR = "$cmpRuntime/cli/ini"
+$env:TEMP = "$cmpRuntime/cli/tmp"
+$env:TMP = $env:TEMP
+$env:TMPDIR = $env:TEMP
+$cmpTen = "$cmpLab/tmp/<verifizierter-10.12.4-Quellbaum>"
+$cmpIo = @(
+    '-d','xdebug.mode=off','-d','zend.exception_ignore_args=1','-d','allow_url_fopen=0',
+    '-d','disable_functions=curl_exec,curl_multi_exec,fsockopen,pfsockopen,stream_socket_client,socket_connect,socket_sendto,mail'
+)
+$cmpNative = @('test/com_copymypage/native-dpcalendar-cleanup-mysql.php','--installed-candidate','--simulate-task-approval')
+foreach ($cmpSource in $cmpLab,$cmpTen) {
+    $cmpPeer = if ($cmpSource -eq $cmpLab) { $cmpTen } else { $cmpLab }
+    foreach ($cmpSuite in '--suite=free-checkout','--suite=native-paid-checkout','--checkout-only','--suite=seat-release','--suite=compatibility-rejection') {
+        $cmpArgs = @("--core-root=$cmpSource",$cmpSuite)
+        if ($cmpSuite -eq '--suite=compatibility-rejection') { $cmpArgs += "--comparison-root=$cmpPeer" }
+        & $cmpPhp @cmpIo @cmpNative @cmpArgs
+        if ($LASTEXITCODE -ne 0) { throw "Native Regression fehlgeschlagen: $cmpSuite ($cmpSource)" }
+    }
+    & $cmpPhp @cmpIo @cmpNative "--core-root=$cmpSource"
+    if ($LASTEXITCODE -ne 0) { throw "Native Löschmatrix fehlgeschlagen: $cmpSource" }
+}
+```
+
+Der Treiber gibt Klassenpfade und SHA-256 der geladenen Kandidaten- und Herstellerdateien aus. `--simulate-task-approval` legt die Freigabe der synthetischen Task-Definition ausschließlich unter dem privaten CLI-Temporärpfad ab. Die Prüfungen verwenden zufällig präfixierte Tabellen in der isolierten Testdatenbank und simulierte PayPal- und SMTP-Grenzen. Sie benötigen weder HTTP-Routing noch aktivierte Zahlungsplugins oder Scheduler-Tasks der Testinstallation.
+
 ## Ergebnisse und Pflege
 
 Gemessene Ergebnisse gehören mit Datum, Quellenstand, Treiber, Testdaten und simulierten beziehungsweise echten Schnittstellen in den zugehörigen Meilensteinindex. Ein historisch bestandener Test belegt keine erneute Ausführung nach einer Änderung.

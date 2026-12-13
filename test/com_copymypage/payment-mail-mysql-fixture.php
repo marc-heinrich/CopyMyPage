@@ -40,6 +40,7 @@ final class LabSmtp extends SMTP
 final class LabMailFactory implements MailerFactoryInterface
 {
     public int $directSends=0;
+    public function __construct(private readonly ?Closure $onNativeData=null) {}
     public function createMailer(?Registry $settings=null): MailerInterface
     {
         $mail=new Mail();
@@ -48,8 +49,11 @@ final class LabMailFactory implements MailerFactoryInterface
             public function getOauth64() { throw new RuntimeException('OAuth exchange forbidden'); }
         };
         $mail->useSmtp(true,'global.invalid','global-synthetic','synthetic-password','tls',2525,$oauth);
-        $mail->setSMTPInstance(new LabSmtp(function(): bool {
+        $mail->setSMTPInstance(new LabSmtp(function(string $mime,string $recipient): bool {
             ++$this->directSends;
+            if ($this->onNativeData!==null) {
+                return ($this->onNativeData)($mime,$recipient);
+            }
             throw new RuntimeException('Native mail escaped the scope');
         }));
         return $mail;
@@ -110,10 +114,10 @@ function setProviderFixture621(string $provider,bool $free): void
     $db->setQuery('UPDATE #__copymypage_ticket_carts SET payment_provider='.$db->quote($provider).',terms_snapshot='.$db->quote(json_encode($snapshot,JSON_THROW_ON_ERROR)))->execute();
 }
 
-function enableSimulatedMails621(): array
+function enableSimulatedMails621(?Closure $onNativeData=null): array
 {
     global $app,$db,$container;
-    $factory=new LabMailFactory();
+    $factory=new LabMailFactory($onNativeData);
     $container->share(MailerFactoryInterface::class,$factory,true);
     foreach(['mailonline'=>true,'mailfrom'=>'synthetic@example.invalid','fromname'=>'Synthetic','sitename'=>'Synthetic',
         'smtpauth'=>1,'smtphost'=>'global.invalid','smtpuser'=>'global-synthetic','smtppass'=>'synthetic-password','smtpport'=>2525,'smtpsecure'=>'tls'] as $key=>$value) {

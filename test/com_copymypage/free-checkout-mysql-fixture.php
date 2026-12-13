@@ -39,19 +39,30 @@ final class LabLookupFactory extends NativeFixtureFactory189
     }
 }
 
-function completeFreeCheckout621(): void
+function completeFreeCheckout621(bool $paid = false): void
 {
     global $db,$app,$container,$factory,$connectionOptions,$driverClass,$loader;
-    checkoutEnvironment189();
+    [, $provider, , $dispatcher] = checkoutEnvironment189();
     $container->share(Joomla\CMS\HTML\Registry::class,new Joomla\CMS\HTML\Registry(),true);
     require_once JPATH_ROOT.'/components/com_copymypage/src/Service/PaymentIntegrationContract.php';
-    [$mailFactory]=enableSimulatedMails621();
+    $other=new $driverClass($connectionOptions);$other->connect();
+    $paidMail=[];
+    [$mailFactory]=enableSimulatedMails621($paid ? static function(string $mime,string $recipient) use($other,&$paidMail): bool {
+        $paidMail[]=[
+            'recipient'=>$recipient,
+            'activeBookings'=>(int)$other->setQuery('SELECT COUNT(*) FROM #__dpcalendar_bookings WHERE state=1 AND price=65')->loadResult(),
+            'activeTickets'=>(int)$other->setQuery('SELECT COUNT(*) FROM #__dpcalendar_tickets WHERE state=1')->loadResult(),
+            'ics'=>substr_count($mime,'Content-Type: text/calendar'),
+        ];
+        return true;
+    } : null);
     $app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById(190));
     $app->set('secret','isolated-synthetic-secret');
     $app->getInput()->set('option','com_copymypage');
     $app->getSession()->set('com_dpcalendar.booking_id',0);
     ComponentHelper::getParams('com_dpcalendar')->set('booking_send_mail_new',0);
-    ComponentHelper::getParams('com_dpcalendar')->set('component_notifications',[['action'=>'com_dpcalendar.booking.update','groups'=>[8]]]);
+    ComponentHelper::getParams('com_dpcalendar')->set('component_notifications',
+        $paid ? [] : [['action'=>'com_dpcalendar.booking.update','groups'=>[8]]]);
     ComponentHelper::getParams('com_dpcalendar')->set('event_form_terms',5);
 
     foreach(['Contact'=>'com_contact','Content'=>'com_content','Menus'=>'com_menus'] as $ns=>$name) {
@@ -77,9 +88,10 @@ function completeFreeCheckout621(): void
     $expires=gmdate('Y-m-d H:i:s',time()+7200);
     $db->setQuery("UPDATE #__copymypage_ticket_carts SET booking_id=NULL,status=0,terms_snapshot='',terms_accepted_at=NULL,
         payment_provider='',native_payment_phase=0,token_hash=".$db->quote(hash('sha256',$token)).',expires_at='.$db->quote($expires).' WHERE id=19002')->execute();
-    $db->setQuery('UPDATE #__copymypage_ticket_cart_items SET unit_price=0')->execute();
+    $value=$paid ? 13 : 0;
+    $db->setQuery('UPDATE #__copymypage_ticket_cart_items SET unit_price='.$value)->execute();
     $db->setQuery('UPDATE #__copymypage_event_seats SET status=1,ticket_id=NULL')->execute();
-    $price=(object)['prices0'=>(object)['label'=>'Synthetic free','value'=>0,'capacity'=>10,'currency'=>'EUR']];
+    $price=(object)['prices0'=>(object)['label'=>'Synthetic ticket','value'=>$value,'capacity'=>10,'currency'=>'EUR']];
     $db->setQuery("UPDATE #__dpcalendar_events SET catid=1,access=1,state=1,terms=5,max_tickets=10,created='2026-01-01',
         booking_opening_date='2026-01-01',booking_closing_date='2027-12-01',prices=".$db->quote(json_encode($price,JSON_THROW_ON_ERROR)))->execute();
     $visible=$db->setQuery('SELECT * FROM #__dpcalendar_events WHERE id=19003')->loadObject();
@@ -109,7 +121,6 @@ function completeFreeCheckout621(): void
     $review=new OrderReviewService($customers,$selection,$reservations);
     $integrity=new BookingIntegrityService($db);
     $attempts=new PaymentAttemptRepository($db,$integrity);
-    $other=new $driverClass($connectionOptions);$other->connect();
     $committedAtData=false;
     $smtp=new LabSmtp(static function($mime,$recipient) use($other,&$committedAtData): bool {
         $committedAtData=(int)$other->setQuery('SELECT COUNT(*) FROM #__dpcalendar_bookings WHERE state=1 AND price=0')->loadResult()===1
@@ -120,13 +131,50 @@ function completeFreeCheckout621(): void
     $outbox=new PaymentOutboxService($db,$app,$integrity,$attempts,$mailFactory,static function()use($smtp):Mail{
         $mailer=new Mail();$mailer->isSMTP();$mailer->setSMTPInstance($smtp);return $mailer;
     });
-    $checkout=new OrderCheckoutService($app,$db,$review,$context,$catalog,new TicketSeatProjectionService($db),$integrity,$outbox);
+    $checkout=new OrderCheckoutService($app,$db,$review,$context,$catalog,new TicketSeatProjectionService($db),$integrity,
+        $paid ? static fn() => throw new RuntimeException('Paid checkout must not resolve the outbox.') : static fn() => $outbox);
     $view=$review->getViewState();
     verifyN189(!$view['blocked'],'Fixture order review blocked. Ready seats='.(int)$selection->isCheckoutReady().
         ' active cart='.(int)($context->getActiveCart()!==null).' available events='.count($catalog->getUpcomingEvents()).
         ' valid customer='.(int)($customers->getReviewCustomerData()!==[]).' cart items='.count($reservations->getCartState()['items']??[]));
     $preview=$checkout->getViewState($view);
-    verifyN189($preview['checkoutReady'] && !$preview['paymentRequired'],'Zero-price checkout preview: '.json_encode($preview['checkoutIssues']));
+    verifyN189($preview['checkoutReady'] && $preview['paymentRequired']===$paid,
+        'Checkout preview: '.json_encode($preview['checkoutIssues']));
+    verifyN189(count($preview['terms'])===1 && $preview['currency']==='EUR'
+        && (float)$preview['baseTotal']===$value*5.0,'Checkout preview terms, amount or currency mismatch.');
+    $before=snapshotN189();
+    $blocked=false;
+    try { $checkout->checkout($preview['expectedRevision'],false,$paid?'paypal-73':'',$preview['checkoutSignature']); }
+    catch (DomainException) { $blocked=true; }
+    verifyN189($blocked && snapshotN189()===$before,'Unaccepted terms changed checkout state.');
+    if ($paid) {
+        $providers=array_column($preview['paymentProviders'],null,'id');
+        verifyN189(isset($providers['paypal-73']) && (float)$providers['paypal-73']['total']===65.0,
+            'Original PayPal provider or final price missing.');
+        $result=$checkout->checkout($preview['expectedRevision'],true,'paypal-73',$preview['checkoutSignature']);
+        verifyN189($result['paymentRequired'] && $result['bookingId']>0 && $integrity->inspect($result['bookingId'])['valid']
+            && str_contains($result['url'],'layout=pay'),'Native checkout did not produce the native pay route.');
+        verifyN189((int)$db->setQuery('SELECT state FROM #__dpcalendar_bookings')->loadResult()===3
+            && $attempts->getForBooking($result['bookingId'])===null && $provider->creates===0,
+            'Checkout did not leave the native payment to its original plugin.');
+        $booking=checkoutStart189($dispatcher,$result['bookingId']);
+        verifyN189($provider->creates===1 && $booking->transaction_id==='SYNTHETICORDER189'
+            && $integrity->inspect($result['bookingId'])['valid'],'Original PayPal did not start the committed checkout.');
+        $system=new Joomla\Plugin\System\CopyMyPage\Extension\CopyMyPage(['name'=>'copymypage','type'=>'system']);
+        $system->setApplication($app);
+        $dispatcher->addListener('onDPCalendarBeforeSendMail',[$system,'attachPaidBookingCalendar']);
+        ComponentHelper::getParams('com_dpcalendar')->set('booking_include_ics',1);
+        $app->getParams()->set('booking_include_ics',1);
+        checkoutCallback189($dispatcher,$booking,['PayerID'=>'SYNTHETIC']);
+        verifyN189($provider->captures===1 && $integrity->inspect($result['bookingId'])['valid'],
+            'The native return did not preserve the checked-out booking.');
+        verifyN189($paidMail===[['recipient'=>'synthetic@example.invalid','activeBookings'=>1,'activeTickets'=>5,'ics'=>1]],
+            'Expected one native paid mail with a calendar and committed booking/tickets: '.json_encode($paidMail));
+        finishCallbackN189($container->get(Joomla\Component\CopyMyPage\Site\Service\NativeReservationService::class),$result['bookingId']);
+        $other->disconnect();
+        echo 'RESULT complete native paid checkout: ',$GLOBALS['assertionsN189']," assertions; external calls: 0\n";
+        return;
+    }
     $result=$checkout->checkout($preview['expectedRevision'],true,'',$preview['checkoutSignature']);
     verifyN189(!$result['paymentRequired'] && $result['bookingId']>0 && $integrity->inspect($result['bookingId'])['valid'] &&
         $attempts->getForBooking($result['bookingId'])===null,'Complete free checkout persisted an eligible original native booking with no payment');

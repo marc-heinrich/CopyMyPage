@@ -1,13 +1,15 @@
 <?php
 /**
- * Native DPCalendar 10.12.4 deletion qualification; synthetic data, no network/mail.
+ * Native DPCalendar 10.12.4 and 11.0.0 qualification; synthetic data, simulated network/mail.
  * --driver=mysqli (default) or --driver=mysql (PDO MySQL); --baseline reproduces the old PDO rejection.
- * CopyMyPage classes come from this repository; data always stays in the test DB.
+ * --installed-candidate selects CopyMyPage classes from the isolated core root.
+ * --simulate-task-approval creates a process-private approval for each synthetic task run.
+ * --comparison-root=... supplies the other isolated DPCalendar version for compatibility-rejection.
  * --source-root=C:/wamp/www/joomla6[_test] selects installed native plugins (default: joomla6).
  * --core-root=... selects Joomla and DPCalendar classes from an isolated core tree under the test root.
  * --checkout-only limits the run; --runner=... adds the central runner matrix.
  * --runner-expect=qualified exercises the current full guard; the default tests archive rejection.
- * --suite=payment-mail|free-checkout|seat-release selects a focused fixture.
+ * --suite=payment-mail|free-checkout|native-paid-checkout|seat-release|compatibility-rejection selects a focused fixture.
  * --seat-task-plugin=... optionally selects a qualified revision for the seat-release fixture.
  * --cleanup-candidate=.../ReservationCleanupService.php tests that installed class instead of repository src/.
  * Concurrency uses two real connections without launching helper processes.
@@ -24,7 +26,8 @@ foreach(['curl_exec','curl_multi_exec','fsockopen','pfsockopen','stream_socket_c
 if(ini_get('allow_url_fopen')) { throw new RuntimeException('URL streams must be disabled.'); }
 define('_JEXEC',1); define('JDEBUG',false);
 $candidateOptions189=getopt('', ['source-root:', 'driver:', 'baseline', 'checkout-only', 'runner:',
-    'runner-expect:', 'cleanup-candidate:', 'core-root:', 'suite:', 'seat-task-plugin:', 'installed-candidate']);
+    'runner-expect:', 'cleanup-candidate:', 'core-root:', 'suite:', 'seat-task-plugin:', 'installed-candidate',
+    'simulate-task-approval','comparison-root:']);
 $testRoot189=realpath('C:/wamp/www/joomla6_test');
 $coreRoot189=realpath($candidateOptions189['core-root'] ?? 'C:/wamp/www/joomla6_test');
 if ($testRoot189===false || $coreRoot189===false) { throw new RuntimeException('Missing isolated test root.'); }
@@ -37,6 +40,20 @@ if (strtolower($testRoot189)!=='c:/wamp/www/joomla6_test' ||
 require $coreRoot189.'/libraries/src/Version.php';
 define('JVERSION',(new Joomla\CMS\Version())->getShortVersion());
 define('JPATH_BASE',$coreRoot189);
+if (isset($candidateOptions189['simulate-task-approval'])) {
+    $runtime=realpath('C:/wamp/copymypage-test-runtime/cli/tmp');
+    if (!isset($candidateOptions189['installed-candidate']) || $runtime===false || realpath(sys_get_temp_dir())!==$runtime) {
+        throw new RuntimeException('Synthetic task approval requires the isolated CLI profile and installed candidate.');
+    }
+    $taskRuntime=$runtime.'/cmp189n-task-'.bin2hex(random_bytes(6));
+    if (!mkdir($taskRuntime)) { throw new RuntimeException('Could not create synthetic task approval directory.'); }
+    define('JPATH_CONFIGURATION',$taskRuntime);
+    register_shutdown_function(static function() use ($taskRuntime): void {
+        $approval=$taskRuntime.'/.cmp-native-cleanup-approved';
+        if (is_file($approval)) { unlink($approval); }
+        rmdir($taskRuntime);
+    });
+}
 require JPATH_BASE.'/includes/defines.php';
 $loader=require JPATH_LIBRARIES.'/vendor/autoload.php';
 require JPATH_ADMINISTRATOR.'/components/com_dpcalendar/vendor/autoload.php';
@@ -64,6 +81,26 @@ use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Component\CopyMyPage\Site\Service\ReservationCleanupService;
 use Joomla\Component\CopyMyPage\Site\Service\NativeReservationService;
+use Joomla\Component\CopyMyPage\Site\Service\IntegrationSourceProfiles;
+use Joomla\Component\CopyMyPage\Site\Service\PaymentIntegrationContract;
+
+if ($installedCandidate189) {
+    foreach ([
+        Joomla\Component\CopyMyPage\Site\Service\OrderCheckoutService::class=>'components/com_copymypage/src/Service/OrderCheckoutService.php',
+        NativeReservationService::class=>'components/com_copymypage/src/Service/NativeReservationService.php',
+        PaymentIntegrationContract::class=>'components/com_copymypage/src/Service/PaymentIntegrationContract.php',
+        IntegrationSourceProfiles::class=>'components/com_copymypage/src/Service/IntegrationSourceProfiles.php',
+        DigitalPeak\Component\DPCalendar\Administrator\Booking\Stages\SetupForNew::class=>'administrator/components/com_dpcalendar/src/Booking/Stages/SetupForNew.php',
+        DigitalPeak\Plugin\DPCalendarPay\PayPal\Extension\PayPal::class=>'plugins/dpcalendarpay/paypal/src/Extension/PayPal.php',
+        DigitalPeak\Plugin\Task\DPCalendar\Extension\DPCalendar::class=>'plugins/task/dpcalendar/src/Extension/DPCalendar.php',
+    ] as $class=>$relative) {
+        $actual=(new ReflectionClass($class))->getFileName();
+        if ($actual!==realpath($coreRoot189.'/'.$relative)) {
+            throw new RuntimeException('Candidate class loaded from an unexpected path: '.$class);
+        }
+        echo 'SOURCE ',$actual,' SHA-256 ',hash_file('sha256',$actual),PHP_EOL;
+    }
+}
 
 $cleanupCandidate189=realpath($candidateOptions189['cleanup-candidate'] ?? ($installedCandidate189
     ? $coreRoot189.'/components/com_copymypage/src/Service/ReservationCleanupService.php'
@@ -168,7 +205,7 @@ function nativeApp189(Joomla\Database\DatabaseInterface $db, bool $realAcl = fal
         Joomla\CMS\Access\Access::clearStatics();
     }
     Factory::$container=$container;
-    $_SERVER['HTTP_HOST']='localhost';$_SERVER['SERVER_PORT']=80;$_SERVER['HTTPS']='off';
+    $_SERVER['HTTP_HOST']='joomla6-test.localhost';$_SERVER['SERVER_PORT']=80;$_SERVER['HTTPS']='off';
     $_SERVER['REQUEST_URI']='/native-cleanup-qualification/';$_SERVER['SCRIPT_NAME']='/index.php';
     $app=new Joomla\CMS\Application\SiteApplication(new Joomla\Input\Input(),
         new Joomla\Registry\Registry(['session'=>false,'mailonline'=>false,'offset'=>'UTC','cache_path'=>JPATH_BASE.'/cache']),null,$container);
@@ -220,10 +257,11 @@ if (!in_array($runnerExpectation,['archive-rejection','qualified'],true) ||
     throw new RuntimeException('Select a valid runner expectation together with --runner.');
 }
 $suite=$options['suite'] ?? null;
-if (($suite!==null && (!in_array($suite,['payment-mail','free-checkout','seat-release','vendor-block','provider-install'],true) ||
+if (($suite!==null && (!in_array($suite,['payment-mail','free-checkout','native-paid-checkout','seat-release','vendor-block','provider-install','compatibility-rejection'],true) ||
     isset($options['checkout-only']) || isset($options['baseline']))) ||
     (isset($options['seat-task-plugin']) && $suite!=='seat-release') ||
-    ($suite==='vendor-block' && (!$installedCandidate189 || $coreRoot189!==$testRoot189))) {
+    ($suite==='vendor-block' && (!$installedCandidate189 || $coreRoot189!==$testRoot189)) ||
+    (in_array($suite,['compatibility-rejection','native-paid-checkout'],true) && !$installedCandidate189)) {
     throw new RuntimeException('Invalid focused suite options.');
 }
 $driver=$options['driver'] ?? 'mysqli';
@@ -363,17 +401,108 @@ function schedulerRunN189(): bool {
     $db->setQuery('UPDATE #__scheduler_tasks SET locked=UTC_TIMESTAMP() WHERE id=189 AND locked IS NULL')->execute();
     verifyN189($db->getAffectedRows()===1,'Fixture scheduler task is already locked.');
     $record=$db->setQuery('SELECT * FROM #__scheduler_tasks WHERE id=189')->loadObject();
+    approveSyntheticTask189($record);
     $record->taskOption=Joomla\Component\Scheduler\Administrator\Helper\SchedulerHelper::getTaskOptions()->findOption($record->type);
     $record->cron_rules=json_decode($record->cron_rules,true);$record->execution_rules=json_decode($record->execution_rules,true);
     $task=new Joomla\Component\Scheduler\Administrator\Task\Task($record);$task->setLogger(new Psr\Log\NullLogger());
     return $task->run();
 }
 
+function approveSyntheticTask189(object $task): void
+{
+    if (!isset($GLOBALS['candidateOptions189']['simulate-task-approval'])) { return; }
+    $definition=hash('sha256',$task->created_by.'|'.$task->params.'|'.$task->execution_rules.'|'.$task->cron_rules);
+    $approval=$task->id.':'.$definition;
+    verifyN189(file_put_contents(JPATH_CONFIGURATION.'/.cmp-native-cleanup-approved',$approval)===strlen($approval),
+        'Could not write synthetic task approval.');
+}
+
+function compatibilityRejection189(string $comparison): void
+{
+    global $db,$container,$app,$coreRoot189,$testRoot189;
+    $peer=realpath($comparison);
+    $peer=$peer===false ? '' : str_replace('\\','/',$peer);
+    verifyN189($peer!==$coreRoot189 && ($peer===$testRoot189 || str_starts_with($peer,$testRoot189.'/tmp/')),
+        'Use the other isolated manufacturer reference.');
+    schedulerFixtureN189();
+    [$app, , $container]=nativeApp189($db,true);
+    bootSchedulerTaskN189(true);
+    $registry=IntegrationSourceProfiles::SITE_CATALOG;
+    $manifest='administrator/components/com_dpcalendar/dpcalendar.xml';
+    $version=IntegrationSourceProfiles::manifestVersion($coreRoot189,$manifest);
+    $otherVersion=IntegrationSourceProfiles::manifestVersion($peer,$manifest);
+    verifyN189(in_array($version,['10.12.4','11.0.0'],true) && in_array($otherVersion,['10.12.4','11.0.0'],true)
+        && $version!==$otherVersion,'Expected the two supported DPCalendar versions.');
+    $catalog=IntegrationSourceProfiles::catalog($registry,IntegrationSourceProfiles::read($coreRoot189,$registry));
+    $check=static fn(string $root,string $profile): array =>
+        IntegrationSourceProfiles::inspect($root,$registry,'checkout_preview',$coreRoot189,true,$profile);
+    verifyN189($check($coreRoot189,$otherVersion)['issue']['invariant']==='source_profile_unknown_or_mixed',
+        'A complete source tree was accepted under the other version.');
+    verifyN189($check($coreRoot189,'12.0.0')['issue']['invariant']==='source_profile_version_unqualified',
+        'An unqualified version was accepted.');
+
+    $runtime=realpath('C:/wamp/copymypage-test-runtime/cli/tmp');
+    verifyN189($runtime!==false && realpath(sys_get_temp_dir())===$runtime,'Projection requires the private CLI temporary path.');
+    $projection=$runtime.'/cmp189n-source-'.bin2hex(random_bytes(6));
+    $directories=[];
+    $files=[];
+    try {
+        foreach (array_keys($catalog['checkout_preview'][$version]) as $relative) {
+            $path=$projection.'/'.$relative;
+            $parents=[];
+            for ($dir=dirname($path); !is_dir($dir); $dir=dirname($dir)) { $parents[]=$dir; }
+            foreach (array_reverse($parents) as $dir) {
+                if (!mkdir($dir)) { throw new RuntimeException('Cannot create source projection.'); }
+                $directories[]=$dir;
+            }
+            if (!copy($coreRoot189.'/'.$relative,$path)) { throw new RuntimeException('Cannot copy projected source.'); }
+            $files[]=$path;
+        }
+        verifyN189($check($projection,$version)['issue']===null,'The unmodified source projection did not qualify.');
+        $stage='administrator/components/com_dpcalendar/src/Booking/Stages/SetupForNew.php';
+        verifyN189(copy($peer.'/'.$stage,$projection.'/'.$stage),'Could not project the other manufacturer stage.');
+        $mixed=$check($projection,$version)['issue'];
+        verifyN189($mixed['invariant']==='source_profile_unknown_or_mixed' && $mixed['file']===$stage,
+            'A mixture of original 10 and 11 files passed the pinned profile.');
+        verifyN189(file_put_contents($projection.'/'.$stage,"<?php\nfinal class SyntheticUnqualifiedStage {}\n")!==false,
+            'Could not project an unknown test file.');
+        verifyN189($check($projection,$version)['issue']['invariant']==='source_profile_unknown_or_mixed',
+            'An unknown stage passed the pinned profile.');
+    } finally {
+        foreach ($files as $file) { unlink($file); }
+        foreach (array_reverse($directories) as $dir) { rmdir($dir); }
+    }
+
+    $db->setQuery("UPDATE #__extensions SET manifest_cache='{\"version\":\"12.0.0\"}' WHERE extension_id=101")->execute();
+    $before=snapshotN189(false);
+    $reservation=$container->get(NativeReservationService::class);
+    $blocked=false;
+    try { $reservation->beginPayment(19001); }
+    catch (RuntimeException $error) { $blocked=str_contains($error->getMessage(),'dpcalendar_manifest_database_mismatch'); }
+    verifyN189($blocked && snapshotN189(false)===$before,'An unqualified payment start persisted a token or changed the cart.');
+    verifyN189(!schedulerRunN189() && snapshotN189(false)===$before,'An unqualified native task mutated a booking or seats.');
+    $plugin=new Joomla\Plugin\System\CopyMyPage\Extension\CopyMyPage(['name'=>'copymypage','type'=>'system']);
+    $plugin->setApplication($app);
+    $booking=$db->setQuery('SELECT * FROM #__dpcalendar_bookings')->loadObject();
+    $blocked=false;
+    try { $plugin->guardNativeProviderCallback(nativePaymentEvent189($booking,['PayerID'=>'SYNTHETIC'])); }
+    catch (RuntimeException $error) { $blocked=str_contains($error->getMessage(),'dpcalendar_manifest_database_mismatch'); }
+    verifyN189($blocked && snapshotN189(false)===$before,'An unqualified callback changed payment state.');
+    verifyN189(!class_exists(Joomla\Plugin\DPCalendarPay\CopyMyPagePayPal\Extension\CopyMyPagePayPal::class,false),
+        'The historical CopyMyPage provider was loaded.');
+    if ($version==='11.0.0') {
+        $legacy=IntegrationSourceProfiles::inspect($coreRoot189,$registry,'booking_mail',scopeOnly:true);
+        verifyN189($legacy['issue']['invariant']==='source_profile_unknown_or_mixed',
+            'The native profile addition widened the historical mail tuple.');
+    }
+    echo 'RESULT compatibility rejection: ',$GLOBALS['assertionsN189']," assertions; no vendor payment or mail calls\n";
+}
+
 /** Actual adapter/model deletion after an intentionally stale vendor candidate selection. */
 function selectedDeleteN189(?callable $afterSelection=null): array {
     global $db,$container,$factory;
     $db->setQuery('UPDATE #__scheduler_tasks SET locked=UTC_TIMESTAMP() WHERE id=189')->execute();
-    $task=$db->setQuery('SELECT id,type,state,created_by,locked,params FROM #__scheduler_tasks WHERE id=189')->loadObject();
+    $task=$db->setQuery('SELECT id,type,state,created_by,locked,params,execution_rules,cron_rules FROM #__scheduler_tasks WHERE id=189')->loadObject();
     $service=$container->get(ReservationCleanupService::class);
     $user=$container->get(Joomla\CMS\User\UserFactoryInterface::class)->loadUserById(189);
     $service->withNativeTaskUser($user,static function()use($factory,$afterSelection):int {
@@ -392,9 +521,9 @@ function otherNativeN189(Joomla\Database\DatabaseInterface $connection): NativeR
         new Joomla\Component\CopyMyPage\Site\Service\BookingIntegrityService($connection));
 }
 
-function finishCallbackN189(NativeReservationService $native): void {
+function finishCallbackN189(NativeReservationService $native,int $bookingId=19001): void {
     // Simulated shutdown of this synthetic callback; production keeps it until request shutdown.
-    $lock=(new ReflectionMethod($native,'bookingLockName'))->invoke($native,19001);
+    $lock=(new ReflectionMethod($native,'bookingLockName'))->invoke($native,$bookingId);
     (new ReflectionMethod($native,'releaseBookingLock'))->invoke($native,$lock);
 }
 
@@ -462,7 +591,8 @@ function safeDeletionMatrixN189(): void {
         verifyN189(is_string($callback->beginPayment(19001)),'Callback preparation start failed.');
         $other->setQuery("UPDATE #__dpcalendar_bookings SET transaction_id='SYNTHETICORDER189'")->execute();
         $booking=$other->setQuery('SELECT * FROM #__dpcalendar_bookings')->loadObject();$callback->assertCallback(19001,false,$booking);
-        $client=new CleanupHttp189($timeout);$vendor=new CleanupPayPal189(new Joomla\Event\Dispatcher(),['name'=>'paypal','type'=>'dpcalendarpay']);
+        $client=new CleanupHttp189($timeout);
+        $vendor=newNativePayPal189(CleanupPayPal189::class,new Joomla\Event\Dispatcher(),['name'=>'paypal','type'=>'dpcalendarpay']);
         $vendor->setClientFactory(new class($client) implements DigitalPeak\ThinHTTP\ClientFactoryInterface {
             public function __construct(private CleanupHttp189 $client){} public function create(): DigitalPeak\ThinHTTP\ClientInterface{return $this->client;}
         });
@@ -523,9 +653,9 @@ function safeDeletionMatrixN189(): void {
             verifyN189((int)$db->setQuery('SELECT native_payment_phase FROM #__copymypage_ticket_carts')->loadResult()===2
                 && strlen($booking->token)===64,'Vendor dispatch preceded durable phase 2.');++$dispatched;
         });
-        $events->dispatch('onDPPaymentNew',new Joomla\Event\Event('onDPPaymentNew',[$booking]));
+        $events->dispatch('onDPPaymentNew',nativePaymentEvent189($booking));
         $before=snapshotN189(false);verifyN189($dispatched===1 && schedulerRunN189() && snapshotN189(false)===$before,'Payment entry path was not excluded.');
-        $repeated=false;try{$events->dispatch('onDPPaymentNew',new Joomla\Event\Event('onDPPaymentNew',[$booking]));}catch(DomainException){$repeated=true;}
+        $repeated=false;try{$events->dispatch('onDPPaymentNew',nativePaymentEvent189($booking));}catch(DomainException){$repeated=true;}
         verifyN189($repeated && $dispatched===1,'Repeated start reached provider listener.');
     }
     echo "PASS direct native event and CopyMyPage template claim persist phase 2 before provider dispatch; repeats denied\n";
@@ -544,10 +674,10 @@ function safeDeletionMatrixN189(): void {
     echo "PASS mixed task deletes safe candidate and retains unmanaged candidate without bypassing the guard\n";
 }
 require __DIR__.'/native-checkout-scheduler-matrix.php';
-if (in_array($suite,['payment-mail','free-checkout'],true)) {
+if (in_array($suite,['payment-mail','free-checkout','native-paid-checkout'],true)) {
     require __DIR__.'/payment-mail-mysql-fixture.php';
 }
-if ($suite==='free-checkout') { require __DIR__.'/free-checkout-mysql-fixture.php'; }
+if (in_array($suite,['free-checkout','native-paid-checkout'],true)) { require __DIR__.'/free-checkout-mysql-fixture.php'; }
 if ($suite==='seat-release') { require __DIR__.'/seat-release-mysql-fixture.php'; }
 try {
     if ($suite==='provider-install') {
@@ -570,6 +700,8 @@ try {
     switch ($suite) {
         case 'payment-mail': payments621(); return;
         case 'free-checkout': completeFreeCheckout621(); return;
+        case 'native-paid-checkout': completeFreeCheckout621(true); return;
+        case 'compatibility-rejection': compatibilityRejection189($options['comparison-root'] ?? ''); return;
         case 'seat-release': seatTask621(); return;
         case 'provider-install':
             require JPATH_ROOT.'/plugins/dpcalendarpay/copymypagepaypal/script.php';
@@ -793,7 +925,9 @@ try {
     schedulerFixtureN189();$before=snapshotN189();
     $record=$db->setQuery('SELECT * FROM #__scheduler_tasks WHERE id=189')->loadObject();$record->taskOption=null;
     $subject=new Joomla\Component\Scheduler\Administrator\Task\Task($record);$denied=false;
-    try{$plugin->deleteBookings(new Joomla\Component\Scheduler\Administrator\Event\ExecuteTaskEvent('onExecuteTask',['subject'=>$subject,'params'=>$subject->get('params')]));}catch(DomainException){$denied=true;}
+    try{$denied=$plugin->deleteBookings(new Joomla\Component\Scheduler\Administrator\Event\ExecuteTaskEvent('onExecuteTask',
+        ['subject'=>$subject,'params'=>$subject->get('params')]))===Joomla\Component\Scheduler\Administrator\Task\Status::KNOCKOUT;}
+    catch(DomainException){$denied=true;}
     verifyN189($denied && snapshotN189()===$before,'Unlocked task obtained scheduler identity.');
     echo "PASS direct invocation without Joomla scheduler lock is forbidden\n";
 
