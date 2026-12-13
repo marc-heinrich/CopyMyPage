@@ -76,6 +76,31 @@ Der temporäre Loopback-Server wurde beendet. Die synthetischen Tabellen, die Te
 
 Die Browserabnahme wurde auf Joomla 6.2.2 mit DPCalendar 11.0.0 ausgeführt. Die älteren Joomla-Stände sind durch die CLI-Integrationsmatrix belegt. Echtzahlungen, PayPal-Sandbox, reale SMTP-Zustellung, Updates mit parallelen Produktiv-Workern und die Hetzner-Umgebung bleiben außerhalb dieser Abnahme. Eine spätere autoritative Übernahme braucht die gesonderte Phase-5-Freigabe. Der historische Integritätskatalog und der eigene Zahlungsweg bleiben separat zu beurteilen.
 
+## Issue #195 · Autoritative Übernahme Phase 5 · 13.12.2026
+
+**AUTHORITATIVE TRANSFER PASSED.** Die fünf gemeinsam qualifizierten Dateien wurden aus dem isolierten TEST-Baum in die autoritative lokale DEV-Installation mit Joomla 6.2.1, DPCalendar 10.12.4 und PHP 8.4.28 übernommen. `AGENTS.md` von `main` und die lokale Fassung hatten denselben Git-Blob `0cc85504dbcdda4024e54429fe01d424a7c01817`. Die Vorprüfung bestätigte sämtliche Ausgangs- und Quellhashes. Der Dateivergleich zeigte die in Phase 3 qualifizierten Änderungen am nativen Checkout, an der Vertragszulassung und an der Reihenfolge des Zahlungsstarts. [Issue #195](https://github.com/marc-heinrich/CopyMyPage/issues/195)
+
+### Transfer und Rücksetzung
+
+Quelle war `C:/wamp/www/joomla6_test/components/com_copymypage/src/Service/`. Ziel war `C:/wamp/www/joomla6/components/com_copymypage/src/Service/`. Das gemeinsame private Backup liegt unter `C:/Users/User/Documents/CopyMyPage-private/backup/dev0.0.29-195-phase5-2026-12-13-b97672d2/`. Die SHA-256 der fünf Sicherungskopien stimmen mit der Spalte **Ausgang DEV** überein. Für eine Rücksetzung stehen alle fünf alten Dateien als gemeinsame Einheit bereit. [SHA256SUMS.txt](C:/Users/User/Documents/CopyMyPage-private/backup/dev0.0.29-195-phase5-2026-12-13-b97672d2/SHA256SUMS.txt)
+
+| Datei | Ausgang DEV und Sicherung | DEV nach Übernahme | Späterer Repository-Pfad |
+| --- | --- | --- | --- |
+| `OrderCheckoutService.php` | `67062554a2bf30046e45c390197523599eba5a0f0471bcffcf8d59383380392d` | `d0416edfba1572cb419a0457ea52948c2ec4f78d1b8ae0509b95319e2d880cb9` | `src/com_copymypage/site/src/Service/OrderCheckoutService.php` |
+| `NativeReservationService.php` | `c339def0dbd5783627434c2265a82864c60a3ffc99abf01fae7260ba4bb1cc7a` | `1c8d4f43b2538f1d80d33624342f5af43790e084497904f2dfe6843d6b24e1b1` | `src/com_copymypage/site/src/Service/NativeReservationService.php` |
+| `PaymentIntegrationContract.php` | `045b05881c7960b5243a6f0a3a090d8c6023636e1f54739b8f7eac40b41935f2` | `63f5dbb3f0e999e4488ff3c9e60f6c8d7958cab9202d8284e42bd05cc9f19799` | `src/com_copymypage/site/src/Service/PaymentIntegrationContract.php` |
+| `IntegrationSourceProfiles.php` | `9a9637f7f956fa3c96d1bb4905307a489040e78163796d4bacbfe4e55899fc67` | `19c4f539238e49898823db8d39f448acbf7958bb675d89dd1e208074c8bc4ed0` | `src/com_copymypage/site/src/Service/IntegrationSourceProfiles.php` |
+| `integration-profiles.json` | `a8d8bfcedf82bfa818c75b02dea441f30312864076841e2ab9fa55081f202afb` | `f111003f85d4a1e5251444072bad6eff2767d1f7aeeb6bf6876229af580065f6` | `src/com_copymypage/site/src/Service/integration-profiles.json` |
+
+Der DEV-Zugriff über Frontend, Administrator und API war während des Dateitauschs über eine kurzzeitige Sperre in der DEV-`.htaccess` mit HTTP 403 blockiert. Der bestehende CopyMyPage-Wartungsmarker sperrte parallel die nativen Fachgrenzen. Drei aufeinanderfolgende Messungen zeigten keine aktiven Apache-Verbindungen, erkennbaren DEV-CLI-Vorgänge, offenen DEV-DB-Verbindungen oder -Transaktionen und keine Task-Sperren. Alle fünf DEV-Dateien waren für den Bytekopiervorgang exklusiv geöffnet. Die Wartungsmarke wurde entfernt und die DEV-`.htaccess` bytegleich wiederhergestellt. Der gemeinsame Apache-Dienst lief weiter. TEST blieb erreichbar und der abschließende statische HTTP-Check ergab für DEV und TEST jeweils HTTP 200.
+
+### Verifikation und Abnahmegrenzen
+
+- Die fünf DEV-Hashes entsprechen exakt dem Phase-4-Kandidaten. PHP 8.4.28 bestätigte die Syntax der vier PHP-Dateien. Der tatsächliche Profilparser bestätigte JSON-Syntax, Profilstruktur und Herstellertupel.
+- Die lesende DEV-Laufzeitprobe akzeptierte Vorschau, kostenlosen Checkout, native Zahlung, native Löschung, nativen Lösch-Task, manuelle Zulassungsprüfung, unabhängige Sitzfreigabe und Outbox-Zulassung. 19 der 21 DPCalendar-10-Vertragsdateien waren bytegleich mit den Core- und Taskarchiven. Die zwei Dateien des installierten originalen PayPal-Plugins passten zum qualifizierten nativen Profil.
+- Die historischen Profilgruppen waren vor und nach der Übernahme inhaltlich identisch. Sechs historische Einstiegspunkte blieben wegen des in DEV bereits seit #194 fehlenden alten Integritätsmanifests gesperrt. `PayPalPaymentService.php`, die nachgemessenen #194-Abhängigkeiten und die DEV-Konfiguration blieben bytegleich. Lazy Scheduler blieb aktiv, Webcron und das historische PayPal-Plugin blieben deaktiviert.
+- Die unveränderten Zähler umfassten eine Buchung, 20 Tickets, 384 Carts und 1.956 Scheduler-Historieneinträge. Die acht vollständigen Phase-4-Integrationsläufe und die lokale Browserabnahme gelten als Regressionsevidenz für die identischen Anwendungsbytes. Die DEV-Verifikation war lesend. Die Repository-Pfade dienen als Inventar für eine spätere Freigabe. Öffentliche Zielabnahme, Echtgeld, PayPal-Sandbox und reale SMTP-Zustellung bleiben offen.
+
 ## Finale Releasevorbereitung · 04.12.2026
 
 **PASS. DEV und Repository sind für den Maintainer-Build von 0.0.29 vorbereitet.** Der freigegebene Paketpatch entspricht dem isoliert getesteten Kandidaten. Das Paketmanifest deklariert 14 Erweiterungen. Das Build-Skript überspringt das historische CopyMyPage-PayPal-Plugin sowohl beim Erzeugen der Teilarchive als auch beim Einsammeln eines bereits vorhandenen Teilarchivs mit diesem Namen. Die historischen Plugin-Quellen und die installierte Plugin-Version `0.0.28` sind anhand des SHA-256-Abgleichs bestätigt. Die Versionsanhebung betrifft die Dateien. Joomla aktualisiert seine Erweiterungsregistrierung bei der späteren Paketinstallation. [Freigegebener Paketpatch](/C:/Users/User/Documents/CopyMyPage-private/reports/dev0.0.29-paketvertrag-vorschlag.diff)
