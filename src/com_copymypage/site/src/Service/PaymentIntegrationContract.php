@@ -19,7 +19,7 @@ final class PaymentIntegrationContract
         self::assertEntry('finalization');
     }
 
-    public static function assertEntry(string $entry): void
+    public static function assertEntry(string $entry): ?string
     {
         $root = realpath(JPATH_ROOT);
         try {
@@ -37,13 +37,19 @@ final class PaymentIntegrationContract
                 throw new \RuntimeException('runtime_generation_mismatch');
             }
             $contracts = IntegrationSourceProfiles::ENTRIES[$entry] ?? throw new \RuntimeException('entry_unknown');
-            self::assertInstallation($root, $entry);
+            $vendorVersion = self::assertInstallation($root, $entry);
             if ($entry === 'seat_release') {
-                return; // The service checks its own schema before touching carts.
+                return null; // The service checks its own schema before touching carts.
+            }
+            if ($entry === 'native_manual_release' && $vendorVersion !== '10.12.4') {
+                throw new \RuntimeException('manual_release_version_unqualified');
+            }
+            if ($vendorVersion === '11.0.0' && in_array($entry, ['checkout_preview', 'free_checkout', 'native_payment'], true)) {
+                $contracts[] = 'native_events';
             }
             $scoped = in_array($entry, [
                 'native_deletion_task', 'native_deletion', 'native_manual_release', 'native_payment',
-                'free_checkout', 'outbox',
+                'checkout_preview', 'free_checkout', 'outbox',
             ], true);
             $observed = $scoped ? [] : IntegrationSourceProfiles::integrity($root)['observations'];
             $registry = IntegrationSourceProfiles::SITE_CATALOG;
@@ -53,7 +59,9 @@ final class PaymentIntegrationContract
             }
             $observed[$registry] = hash('sha256', $catalog);
             foreach ($contracts as $contract) {
-                $result = IntegrationSourceProfiles::inspect($root, $registry, $contract, scopeOnly: $scoped);
+                $result = IntegrationSourceProfiles::inspect(
+                    $root, $registry, $contract, scopeOnly: $scoped, vendorVersion: $vendorVersion
+                );
                 if (($issue = $result['issue']) !== null) {
                     throw new \RuntimeException($contract . ':' . $issue['invariant'] . ':' . $issue['file']);
                 }
@@ -70,7 +78,10 @@ final class PaymentIntegrationContract
                     throw new \RuntimeException('files_changed_during_check:' . $path);
                 }
             }
-            self::assertInstallation($root, $entry);
+            if (self::assertInstallation($root, $entry) !== $vendorVersion) {
+                throw new \RuntimeException('dpcalendar_version_changed_during_check');
+            }
+            return $vendorVersion;
         } catch (\Throwable $error) {
             $reason = $error instanceof \UnexpectedValueException || get_class($error) === \RuntimeException::class
                 ? $error->getMessage() : 'runtime_check_failed';
@@ -83,7 +94,7 @@ final class PaymentIntegrationContract
     }
 
 
-    private static function assertInstallation(string $root, string $entry): void
+    private static function assertInstallation(string $root, string $entry): ?string
     {
         // Only the qualified installer may set up its additive schema during a planned rollout.
         if (($marker = IntegrationSourceProfiles::updateMarker($root, $entry !== 'provider_installer')) !== null) {
@@ -120,6 +131,8 @@ final class PaymentIntegrationContract
                 || $registered['com_dpcalendar'][0][0] !== $vendorVersion) {
                 throw new \RuntimeException('dpcalendar_manifest_database_mismatch:' . $calendar);
             }
+            return $vendorVersion;
         }
+        return null;
     }
 }

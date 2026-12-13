@@ -37,6 +37,24 @@ final class IntegrationSourceProfiles
         'plugins/dpcalendarpay/copymypagepaypal/src/Extension/CopyMyPagePayPal.php',
     ];
 
+    private const BOOKING_MAIL_SOURCES = [
+        'administrator/components/com_dpcalendar/src/Model/BookingModel.php',
+        'administrator/components/com_dpcalendar/src/Mail/MustacheMailTemplate.php',
+        'administrator/components/com_dpcalendar/src/Mail/NotificationMailTrait.php',
+        'administrator/components/com_dpcalendar/src/Booking/Stages/SendNewBookingMail.php',
+        'administrator/components/com_dpcalendar/src/Booking/Stages/SendPaidBookingMail.php',
+        'administrator/components/com_dpcalendar/src/Booking/Stages/SendNotificationMail.php',
+    ];
+
+    private const VERSIONED_CONTRACTS = [
+        'checkout_preview' => ['10.12.4', '11.0.0'],
+        'native_booking_mail' => ['10.12.4', '11.0.0'],
+        'native_payment' => ['10.12.4', '11.0.0'],
+        'native_deletion' => ['10.12.4', '11.0.0'],
+        'native_deletion_task' => ['10.12.4', '11.0.0'],
+        'native_events' => ['11.0.0'],
+    ];
+
     private const REQUIRED = [
         'source-profiles.json' => [
             'scheduler' => [
@@ -105,13 +123,26 @@ final class IntegrationSourceProfiles
             ],
         ],
         'components/com_copymypage/src/Service/integration-profiles.json' => [
-            'booking_mail' => [
+            'booking_mail' => self::BOOKING_MAIL_SOURCES,
+            'native_booking_mail' => [
+                ...self::BOOKING_MAIL_SOURCES,
+                'administrator/components/com_dpcalendar/src/Booking/Stages/SetupForMail.php',
+            ],
+            'checkout_preview' => [
+                'administrator/components/com_dpcalendar/src/Booking/Stages/SetupForNew.php',
+                'administrator/components/com_dpcalendar/src/Booking/Stages/CollectEventsAndTickets.php',
                 'administrator/components/com_dpcalendar/src/Model/BookingModel.php',
-                'administrator/components/com_dpcalendar/src/Mail/MustacheMailTemplate.php',
-                'administrator/components/com_dpcalendar/src/Mail/NotificationMailTrait.php',
-                'administrator/components/com_dpcalendar/src/Booking/Stages/SendNewBookingMail.php',
-                'administrator/components/com_dpcalendar/src/Booking/Stages/SendPaidBookingMail.php',
-                'administrator/components/com_dpcalendar/src/Booking/Stages/SendNotificationMail.php',
+                'administrator/components/com_dpcalendar/src/Plugin/PaymentPlugin.php',
+                'components/com_dpcalendar/src/Controller/BookingController.php',
+            ],
+            'native_events' => [
+                'administrator/components/com_dpcalendar/src/Event/DPCalendarEvent.php',
+                'administrator/components/com_dpcalendar/src/Event/PaymentProvidersEvent.php',
+                'administrator/components/com_dpcalendar/src/Event/PaymentNewEvent.php',
+                'administrator/components/com_dpcalendar/src/Event/PaymentCallBackEvent.php',
+                'administrator/components/com_dpcalendar/src/Event/AfterBookingFinishedEvent.php',
+                'administrator/components/com_dpcalendar/src/Event/BeforeSendMailEvent.php',
+                'administrator/components/com_dpcalendar/src/Event/AfterSendMailEvent.php',
             ],
             'joomla_mail' => [
                 'libraries/src/Mail/MailTemplate.php',
@@ -131,9 +162,11 @@ final class IntegrationSourceProfiles
                 'administrator/components/com_dpcalendar/src/Model/TicketsModel.php',
                 'administrator/components/com_dpcalendar/src/Table/BookingTable.php',
                 'administrator/components/com_dpcalendar/src/Table/TicketTable.php',
+                'administrator/components/com_dpcalendar/src/Booking/Stages/SetupForMail.php',
             ],
             'native_deletion_task' => [
                 'plugins/task/dpcalendar/src/Extension/DPCalendar.php',
+                'plugins/task/dpcalendar/services/provider.php',
             ],
             'owned_provider' => [
                 'administrator/components/com_dpcalendar/src/Plugin/PaymentPlugin.php',
@@ -142,15 +175,19 @@ final class IntegrationSourceProfiles
                 'administrator/components/com_dpcalendar/src/Plugin/PaymentPlugin.php',
                 'components/com_dpcalendar/src/Controller/BookingController.php',
                 'plugins/dpcalendarpay/paypal/src/Extension/PayPal.php',
+                'components/com_dpcalendar/src/View/Booking/HtmlView.php',
+                'components/com_dpcalendar/tmpl/booking/pay.php',
+                'plugins/dpcalendarpay/paypal/services/provider.php',
             ],
         ],
     ];
 
     public const ENTRIES = [
-        'free_checkout' => ['booking_mail', 'joomla_mail', 'mail_transport', 'outbox_transport'],
+        'checkout_preview' => ['checkout_preview'],
+        'free_checkout' => ['native_booking_mail', 'joomla_mail', 'mail_transport', 'outbox_transport'],
         'owned_checkout' => ['booking_mail', 'joomla_mail', 'mail_transport', 'owned_provider'],
         'owned_provider' => ['owned_provider'],
-        'native_payment' => ['native_payment', 'booking_mail', 'joomla_mail', 'mail_transport'],
+        'native_payment' => ['native_payment', 'native_booking_mail', 'joomla_mail', 'mail_transport'],
         'finalization' => ['booking_mail', 'joomla_mail', 'mail_transport', 'outbox_transport'],
         'outbox' => ['outbox_transport'],
         'provider_installer' => ['booking_mail', 'joomla_mail', 'mail_transport', 'owned_provider'],
@@ -190,7 +227,8 @@ final class IntegrationSourceProfiles
         string $registry,
         string $contract,
         ?string $registryRoot = null,
-        bool $scopeOnly = false
+        bool $scopeOnly = false,
+        ?string $vendorVersion = null
     ): array
     {
         $observations = [];
@@ -208,6 +246,12 @@ final class IntegrationSourceProfiles
                 : (self::catalog($registry, $data)[$contract] ?? throw new \UnexpectedValueException('contract_unknown'));
         } catch (\UnexpectedValueException $error) {
             return $fail($error->getMessage(), $registry);
+        }
+        if (isset(self::VERSIONED_CONTRACTS[$contract])) {
+            if ($vendorVersion === null || !isset($profiles[$vendorVersion])) {
+                return $fail('source_profile_version_unqualified', $registry);
+            }
+            $profiles = [$profiles[$vendorVersion]];
         }
 
         $observations[$registryRoot === null ? $registry : 'private/' . $registry] = hash('sha256', $data);
@@ -260,6 +304,13 @@ final class IntegrationSourceProfiles
 
     private static function profileTuples(mixed $profiles, string $contract, array $paths): array
     {
+        if (isset(self::VERSIONED_CONTRACTS[$contract])) {
+            $profiles = self::object($profiles, self::VERSIONED_CONTRACTS[$contract]);
+            foreach ($profiles as &$profile) {
+                $profile = self::hashes($profile, $paths);
+            }
+            return $profiles;
+        }
         if (!is_array($profiles) || !$profiles) {
             throw new \UnexpectedValueException('profile_tuples_missing:' . $contract);
         }

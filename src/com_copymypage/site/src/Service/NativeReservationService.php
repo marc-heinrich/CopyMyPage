@@ -80,6 +80,7 @@ final class NativeReservationService
                 $this->db->transactionRollback();
                 return null;
             }
+            PaymentIntegrationContract::assertEntry('native_payment');
             $token = bin2hex(random_bytes(32));
             $this->db->setQuery('UPDATE #__copymypage_ticket_carts SET native_payment_phase = '
                 . self::STARTED_OR_UNKNOWN . ', modified = UTC_TIMESTAMP() WHERE id = ' . (int) $cart->id

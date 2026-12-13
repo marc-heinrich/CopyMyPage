@@ -13,6 +13,7 @@ namespace Joomla\Component\CopyMyPage\Site\Service;
 
 use DigitalPeak\Component\DPCalendar\Administrator\Booking\Stages\CollectEventsAndTickets;
 use DigitalPeak\Component\DPCalendar\Administrator\Booking\Stages\SetupForNew;
+use DigitalPeak\Component\DPCalendar\Administrator\Event\PaymentProvidersEvent;
 use DigitalPeak\Component\DPCalendar\Administrator\Helper\Booking;
 use DigitalPeak\Component\DPCalendar\Administrator\Pipeline\Pipeline;
 use DigitalPeak\Component\DPCalendar\Site\Helper\RouteHelper as DPCalendarRouteHelper;
@@ -382,12 +383,13 @@ final class OrderCheckoutService
             throw new \DomainException(Text::_('COM_COPYMYPAGE_ORDER_REVIEW_ERROR_CONFLICT'));
         }
 
+        $typedEvents   = PaymentIntegrationContract::assertEntry('checkout_preview') === '11.0.0';
         $eventIds      = $this->extractEventIds($reviewState);
         $eventSettings = $this->loadEventSettings($eventIds);
         $termsState    = $this->loadTerms($eventSettings);
         $ownerId       = $this->orderReview->getBookingOwnerId((int) $cart->id, $lockedCart !== null);
         $bookingInput  = $this->buildBookingInput($reviewState, $ownerId);
-        $bookingData   = $this->calculateBookingData($bookingInput);
+        $bookingData   = $this->calculateBookingData($bookingInput, $typedEvents);
         $baseTotal     = round(max(0.0, (float) ($bookingData['price'] ?? 0.0)), 2);
         $currency      = trim((string) ($bookingData['currency'] ?? ''));
         $issues        = [];
@@ -400,7 +402,7 @@ final class OrderCheckoutService
             $issues[] = Text::_('COM_COPYMYPAGE_ORDER_REVIEW_ERROR_PREPARE');
         }
 
-        $providerState   = $this->loadPaymentProviders($eventSettings, $bookingData);
+        $providerState   = $this->loadPaymentProviders($eventSettings, $bookingData, $typedEvents);
         $paymentRequired = $baseTotal > 0;
 
         if ($paymentRequired && $providerState['public'] === []) {
@@ -624,12 +626,18 @@ final class OrderCheckoutService
      *
      * @return array{public: list<array<string, mixed>>, raw: array<string, object>}
      */
-    private function loadPaymentProviders(array $eventSettings, array $bookingData): array
+    private function loadPaymentProviders(array $eventSettings, array $bookingData, bool $typedEvents): array
     {
         PluginHelper::importPlugin('dpcalendarpay');
         $available = [];
 
-        foreach ($this->app->triggerEvent('onDPPaymentProviders') as $pluginProviders) {
+        $results = $typedEvents
+            ? $this->app->getDispatcher()
+                ->dispatch('onDPPaymentProviders', new PaymentProvidersEvent('onDPPaymentProviders'))
+                ->getArgument('result', [])
+            : $this->app->triggerEvent('onDPPaymentProviders');
+
+        foreach ($results as $pluginProviders) {
             foreach ((array) $pluginProviders as $provider) {
                 if (!$provider instanceof \stdClass) {
                     continue;
@@ -823,7 +831,7 @@ final class OrderCheckoutService
      *
      * @return array<string, mixed>
      */
-    private function calculateBookingData(array $bookingInput): array
+    private function calculateBookingData(array $bookingInput, bool $typedEvents): array
     {
         $factory = $this->app->bootComponent('dpcalendar')->getMVCFactory();
         $model   = $factory->createModel('Booking', 'Administrator', ['ignore_request' => true]);
@@ -835,7 +843,7 @@ final class OrderCheckoutService
         ];
         $pipeline = new Pipeline();
         $pipeline->add(new CollectEventsAndTickets($this->app, $model));
-        $pipeline->add(new SetupForNew(
+        $setupArguments = [
             $this->app,
             $this->app->getIdentity(),
             $factory->createModel('Taxrate', 'Administrator', ['ignore_request' => true]),
@@ -844,7 +852,11 @@ final class OrderCheckoutService
             ComponentHelper::getParams('com_dpcalendar'),
             // Preserve the verified owner while prices and ACL keep the actual actor.
             false
-        ));
+        ];
+        if ($typedEvents) {
+            $setupArguments[] = $this->app->getDispatcher();
+        }
+        $pipeline->add(new SetupForNew(...$setupArguments));
         $pipeline->process($payload);
 
         $expected = [];
