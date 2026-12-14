@@ -41,6 +41,9 @@ deployment/
 .playwright-cli/
 .playwright-mcp/
 
+# Local CopyMyPage work artifacts by milestone
+/_local/
+
 # Local-only media & design drafts
 media_local/
 blueprints/

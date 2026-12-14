@@ -86,7 +86,7 @@ Versionierte Testquellen und synthetische Fixtures werden direkt unter `test/` i
 - Schreibrechte aus diesem Abschnitt gelten für isolierte Testdateien und die zugehörige Testdatenbank. Nach verifizierter Isolation dürfen im Rahmen des beauftragten Tests auch dessen Laufzeitdateien in den angegebenen HTTP- und CLI-Ausgabeverzeichnissen unter `C:\wamp\copymypage-test-runtime` angelegt, geändert und entfernt werden. Andere Dateien dürfen für Vergleiche gelesen werden. Änderungen daran benötigen einen eigenen Auftrag.
 - Innerhalb der isolierten Testkopie dürfen bei entsprechendem Testauftrag ausnahmsweise auch Joomla-/DPCalendar-Core-Dateien experimentell verändert werden. Solche Änderungen sind **niemals automatisch produktionsgeeignet** und dürfen nicht ungeprüft in `joomla6` oder das Repository übernommen werden.
 - Keine eigenständigen Änderungen an WAMP-globaler Konfiguration, Windows-Diensten, fremden Datenbanken, anderen Websites, Git-Repositories oder öffentlich erreichbaren Systemen.
-- Keine automatischen Syncs, Kopien oder Deployments von Testergebnissen in die autoritative Entwicklungsinstallation, das Repository oder die öffentliche Sandbox. Eine Übernahme braucht einen eigenen ausdrücklichen Implementierungsauftrag und erneute Prüfung der dort maßgeblichen Dateien.
+- Keine automatischen Syncs, Kopien oder Deployments von Testergebnissen in die autoritative Entwicklungsinstallation, das Repository oder die öffentliche Sandbox. Eine Übernahme braucht einen eigenen ausdrücklichen Implementierungsauftrag und erneute Prüfung der dort maßgeblichen Dateien. Nach Abschluss eines beauftragten Testlaufs dürfen nicht vertrauliche Testberichte und Prüfnachweise gemäß Abschnitt 11 kontrolliert unter dem Git-ignorierten `_local/` abgelegt werden.
 - Ein Testauftrag ist keine pauschale Erlaubnis für fachfremde Änderungen, unbeauftragte Agenten/Subagents oder Git-Schreiboperationen. Für ausdrücklich reine Analyseaufträge bleibt auch `joomla6_test` zunächst read-only.
 
 Tests sind im Bericht als **Testumgebung** zu kennzeichnen; relevante Versionen, verwendete Testdaten, echte gegenüber simulierten Schnittstellen, Änderungen und verbleibende Live-/Sandbox-Abnahmen offenlegen.
@@ -171,7 +171,7 @@ Eine Referenz wird nicht allein deshalb vollständig gelesen, weil sie irgendwo 
 - Einstieg ist `test/README.md`. Fachliche Tests liegen beispielsweise unter `test/com_copymypage/`, synthetische Eingabedaten unter `test/fixtures/`.
 - `test/milestones/<version>.md` verknüpft die relevanten Tests mit dem GitHub-Meilenstein und den zugehörigen Issues. Wiederverwendbare Tests werden an ihrem fachlichen Pfad weitergepflegt und aus mehreren Meilensteinindizes referenziert.
 - Pro Test beziehungsweise Testgruppe Zweck, Voraussetzungen, Startbefehl, erwartetes Ergebnis und Grenzen dokumentieren. Gemessene Ergebnisse mit Datum, Versionen und tatsächlicher Testumgebung kennzeichnen; historische Abnahmen nicht als aktuelle Testergebnisse ausgeben.
-- `test/` liegt außerhalb von `src` und gehört nicht in installierbare Erweiterungen oder Release-ZIPs. Testquellen und synthetische Fixtures dürfen versioniert werden; lokale Konfigurationen, Zugangsdaten und generierte Ergebnisse bleiben ausgeschlossen.
+- `test/` liegt außerhalb von `src` und gehört nicht in installierbare Erweiterungen oder Release-ZIPs. Testquellen und synthetische Fixtures dürfen versioniert werden; lokale Konfigurationen, Zugangsdaten und generierte Ergebnisse bleiben ausgeschlossen. Aufzubewahrende generierte Ergebnisse gemäß Abschnitt 11 ablegen.
 - Bei Pfadänderungen prüfen, ob CopyMyPage-Code aus dem Repository oder einer Installation geladen wird. Joomla-/DPCalendar-Abhängigkeiten und die Datenumgebung ausdrücklich benennen. Für schreibende Testläufe gelten unverändert die Freigabe- und Isolationsbedingungen aus Abschnitt 2 und 4.
 
 ### Projektspezifische Codex-Skills
@@ -296,13 +296,27 @@ Farbe darf nicht die einzige Informationsquelle sein.
 
 ---
 
-## 11. Kommunikation und temporäre Artefakte
+## 11. Kommunikation und lokale Arbeitsdaten
 
 Direkt und ergebnisorientiert arbeiten. Keine Background-Agents, Subagents, parallel arbeitenden Helferprozesse oder externen Design-Evaluatoren starten, sofern der Benutzer sie nicht ausdrücklich verlangt.
 
 Prüfungen an öffentlich erreichbaren Systemen nur auf ausdrücklichen Wunsch. Die maßgebliche Entwicklung erfolgt in `C:\wamp\www\joomla6`; schreibende, insbesondere destruktive Versuche erfolgen bevorzugt in der nach Abschnitt 2 verifizierten isolierten Installation `C:\wamp\www\joomla6_test`.
 
-Temporäre Testdateien, Diagnoseartefakte, Kommentarentwürfe und Zwischenexporte nicht dauerhaft in Live-Instanz oder Repository hinterlassen. Nach Möglichkeit im temporären Systemverzeichnis ablegen und nach Gebrauch entfernen.
+### Verbindliche Ablage für lokale Arbeitsartefakte
+
+Aufzubewahrende, nicht vertrauliche projektbezogene Arbeitsartefakte grundsätzlich unter `C:\Users\User\Documents\CopyMyPage\_local\<Meilenstein>\` ablegen. Vor umfangreichen Aufgaben den tatsächlichen GitHub-Meilenstein und den vorgesehenen Ablagepfad bestimmen. Maßgeblich sind Herkunft und fachlicher Zusammenhang des Artefakts. Für eindeutig projektbezogene Artefakte ohne belegte Meilensteinzuordnung ist `_unassigned` vorläufig zulässig. Unterordner ausschließlich bei tatsächlichem Bedarf anlegen. Außerhalb dieser Ablage keine neuen unstrukturierten Backup-, Staging- oder Berichtsverzeichnisse erzeugen.
+
+Die Regel gilt für Testberichte und Testergebnisse, Diagnoseartefakte, Browser-Screenshots und Traces, temporäre Quellvergleiche und Exporte, Kommentarentwürfe, nicht versionierte Fixtures, lokale Kandidatenstände, Staging-Kopien, nicht vertrauliche Dateisicherungen, SHA-256-Inventare und Zwischenstände der Releasevorbereitung. Versionierte Testquellen und wiederverwendbare synthetische Fixtures werden weiterhin unter `test/` gepflegt.
+
+`/_local/` wird durch die Root-`.gitignore` vollständig ignoriert. Dateien daraus dürfen weder in den Git-Index noch in Installationspakete oder Deployments gelangen. Zugangsdaten, Zahlungsinformationen, personenbezogene Daten und sonstige vertrauliche Artefakte gehören in die dafür vorgesehene geschützte private Ablage außerhalb des Repositorys. Für reguläre Releasearchive, registrierte Git-Worktrees und installierte Werkzeuge gelten ihre vorgesehenen Pfade.
+
+### Temporäre Laufzeitdaten
+
+Kurzlebige, technisch erforderliche Dateien und Werkzeugzustände wie Profile, Sitzungen und Caches dürfen in den dafür vorgesehenen Laufzeit- oder Werkzeugverzeichnissen entstehen. Globale `TEMP`-/`TMP`-Variablen und Betriebssystemeinstellungen bleiben unverändert. Für Joomla-TEST bleiben die isolierten HTTP- und CLI-Schreibpfade unter `C:\wamp\copymypage-test-runtime` und die prozesslokale Initialisierung nach Abschnitt 2 verbindlich.
+
+Konfigurierbare Ausgaben für aufzubewahrende, nicht vertrauliche Arbeitsartefakte direkt im passenden `_local`-Pfad ablegen, sofern die Laufzeitvorgaben das zulassen. Andernfalls die Ergebnisse nach Abschluss kontrolliert dorthin übertragen. Dabei Quelle und Ziel prüfen, vorhandene Dateien erhalten und Vollständigkeit sowie Integrität der Kopie verifizieren.
+
+Nach Abschluss selbst erzeugte, nachweislich entbehrliche temporäre Dateien im freigegebenen Aufgabenbereich entfernen. Relevante Nachweise und Rollback-Sicherungen erhalten. Keine automatische altersbasierte Löschung oder Deduplizierung.
 
 ---
 
