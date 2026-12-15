@@ -83,8 +83,8 @@ foreach ($events as $event) {
     }
 }
 
-$formAction  = Route::_('index.php?option=com_copymypage&view=seatselection');
-$backUrl     = Route::_('index.php?option=com_copymypage&view=ticketselection');
+$formAction  = Route::link('site', 'index.php?option=com_copymypage&view=seatselection', false);
+$backUrl     = Route::link('site', 'index.php?option=com_copymypage&view=ticketselection', false);
 $continueUrl = !empty($this->allComplete) ? trim((string) ($this->continueUrl ?? '')) : '';
 ?>
 <div

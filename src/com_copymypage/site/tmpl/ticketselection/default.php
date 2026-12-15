@@ -38,9 +38,9 @@ $cartRevision  = max(0, (int) ($this->cart['cartRevision'] ?? 0));
 $quantityDecrementAttribute = $validAttribute($this->markupAttributes['quantityDecrement'] ?? '');
 $quantityIncrementAttribute = $validAttribute($this->markupAttributes['quantityIncrement'] ?? '');
 
-$reserveAction = Route::_('index.php?option=com_copymypage&task=ticketcart.reserve');
-$basketUrl     = Route::_('index.php?option=com_copymypage&view=basket');
-$seatsUrl      = Route::_('index.php?option=com_copymypage&view=seatselection');
+$reserveAction = Route::link('site', 'index.php?option=com_copymypage&task=ticketcart.reserve', false);
+$basketUrl     = Route::link('site', 'index.php?option=com_copymypage&view=basket', false);
+$seatsUrl      = Route::link('site', 'index.php?option=com_copymypage&view=seatselection', false);
 $canContinue   = !empty($this->cart['continuable']);
 ?>
 <main

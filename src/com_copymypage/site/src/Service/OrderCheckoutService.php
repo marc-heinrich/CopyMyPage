@@ -581,11 +581,15 @@ final class OrderCheckoutService
                         $fulltext,
                     ])
                 );
-                $url  = Route::_(ContentRouteHelper::getArticleRoute(
-                    $articleId,
-                    (int) ($article->catid ?? 0),
-                    (string) ($article->language ?? '*')
-                ));
+                $url  = Route::link(
+                    'site',
+                    ContentRouteHelper::getArticleRoute(
+                        $articleId,
+                        (int) ($article->catid ?? 0),
+                        (string) ($article->language ?? '*')
+                    ),
+                    false
+                );
 
                 $terms[] = [
                     'hash'     => $hash,

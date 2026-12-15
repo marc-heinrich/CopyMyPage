@@ -59,7 +59,7 @@ $accountAction      = (bool) ($accountMenu['guest'] ?? true)
     ? ($accountMenu['login'] ?? null)
     : ($accountMenu['logout'] ?? null);
 $accountAction      = is_array($accountAction) ? $accountAction : null;
-$onepageBase        = Route::link('site', 'index.php?option=com_copymypage&view=onepage');
+$onepageBase        = Route::link('site', 'index.php?option=com_copymypage&view=onepage', false);
 $navModuleClass     = 'cmp-module cmp-module--mobilemenu cmp-module--mobilemenu-nav uk-hidden@m';
 $userModuleClass    = 'cmp-module cmp-module--mobilemenu cmp-module--mobilemenu-user uk-hidden@m';
 $renderAccountItems = static function (array $nodes) use (

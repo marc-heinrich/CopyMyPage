@@ -39,9 +39,9 @@ foreach ((array) ($this->markupAttributes ?? []) as $key => $attribute) {
 $fieldNames = \is_array($this->formFieldNames ?? null) ? $this->formFieldNames : [];
 $revisionField = $validFieldName($fieldNames['expectedCartRevision'] ?? '')
     ?: 'expectedCartRevision';
-$backUrl = Route::_('index.php?option=com_copymypage&view=seatselection');
-$formAction = Route::_('index.php?option=com_copymypage&task=customerdata.save');
-$loginAction = Route::_('index.php?option=com_copymypage&task=customerdata.login');
+$backUrl = Route::link('site', 'index.php?option=com_copymypage&view=seatselection', false);
+$formAction = Route::link('site', 'index.php?option=com_copymypage&task=customerdata.save', false);
+$loginAction = Route::link('site', 'index.php?option=com_copymypage&task=customerdata.login', false);
 $showModeSwitcher = $this->guest && $this->loginForm !== null;
 $loginModeActive = $showModeSwitcher && $this->loginModeActive;
 $regionsUrl = Route::_(

@@ -97,11 +97,12 @@ $materializedBadgeClass = match (true) {
 $activeCartBadgeClass   = $activeCartQuantity === 0 ? 'bg-success' : 'bg-warning text-dark';
 $nativeTicketBadgeClass = $nativeTicketCount === 0 ? 'bg-success' : 'bg-danger';
 
-$actionUrl = Route::_(
-    'index.php?option=com_copymypage&view=eventseating&event_id=' . $eventId
+$actionUrl = Route::link('administrator',
+    'index.php?option=com_copymypage&view=eventseating&event_id=' . $eventId,
+    false
 );
 $backUrl   = trim((string) ($this->backUrl ?? ''));
-$backRoute = $backUrl === '' ? '' : Route::_($backUrl);
+$backRoute = $backUrl === '' ? '' : Route::link('administrator', $backUrl, false);
 
 $importDescriptionIds = 'cmp-event-seating-import-help';
 

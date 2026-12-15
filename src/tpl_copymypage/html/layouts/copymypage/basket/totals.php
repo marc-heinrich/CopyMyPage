@@ -10,7 +10,6 @@
 \defined('_JEXEC') or die;
 
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Router\Route;
 
 $order       = \is_object($displayData['order'] ?? null) ? $displayData['order'] : null;
 $checkoutUrl = trim((string) ($displayData['checkoutUrl'] ?? ''));
@@ -50,7 +49,7 @@ if (!\is_array($totals)) {
         <div class="cmp-basket-totals__checkout">
             <a
                 class="uk-button uk-button-primary cmp-button cmp-button--primary cmp-basket-totals__checkout-button"
-                href="<?php echo htmlspecialchars(Route::_($checkoutUrl), ENT_QUOTES, 'UTF-8'); ?>"
+                href="<?php echo htmlspecialchars($checkoutUrl, ENT_QUOTES, 'UTF-8'); ?>"
                 target="_top"
             >
                 <span uk-icon="icon: lock" aria-hidden="true"></span>

@@ -30,7 +30,7 @@ $wa->useStyle('joomla.fontawesome')
    ->useScript('keepalive')
    ->useScript('form.validate');
 
-$cancelUrl = Route::_('index.php?option=com_users&task=methods.display&user_id=' . $this->user->id);
+$cancelUrl = Route::link('site', 'index.php?option=com_users&task=methods.display&user_id=' . $this->user->id, false);
 
 if (!empty($this->returnURL)) {
     $decodedReturnUrl = base64_decode($this->returnURL, true);

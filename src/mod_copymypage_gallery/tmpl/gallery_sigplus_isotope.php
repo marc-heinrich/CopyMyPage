@@ -167,7 +167,8 @@ if ($lead === '') {
                         if ((int) ($item->id ?? 0) > 0) {
                             $galleryLink = Route::link(
                                 'site',
-                                'index.php?option=com_copymypage&view=gallery&id=' . (int) $item->id . '&imageCount=' . $imageCount
+                                'index.php?option=com_copymypage&view=gallery&id=' . (int) $item->id . '&imageCount=' . $imageCount,
+                                false
                             );
                         }
                         ?>

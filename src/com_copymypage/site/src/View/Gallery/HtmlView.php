@@ -122,7 +122,7 @@ class HtmlView extends BaseHtmlView
         $this->imageCount = $this->resolveImageCount();
         $this->headline   = $this->resolveHeadline();
         $this->summary    = $this->resolveSummary();
-        $this->backUrl    = Route::link('site', 'index.php?option=com_copymypage&view=onepage&section=gallery');
+        $this->backUrl    = Route::link('site', 'index.php?option=com_copymypage&view=onepage&section=gallery', false);
 
         $sigplusPlugin = null;
         $model = $this->getModel();
