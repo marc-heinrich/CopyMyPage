@@ -227,6 +227,28 @@ Der Treiber gibt Klassenpfade und SHA-256 der geladenen Kandidaten- und Herstell
 
 Die Prüfungen verwenden zufällig präfixierte Tabellen in der isolierten Testdatenbank und simulierte PayPal- und SMTP-Grenzen. Die HTTP-Browserabnahme erfolgt separat. Die CLI-Matrix benötigt keine aktivierten Zahlungsplugins oder Scheduler-Tasks der Testinstallation.
 
+## Routing-Regression für Issue #205
+
+[`routing-regression.php`](com_copymypage/routing-regression.php) prüft den AGB-URL-Vertrag der installierten Checkout-Klasse und das gerenderte Warenkorb-Layout. Voraussetzung ist ein nach AGENTS.md verifizierter Joomla-Klon unter `joomla6_test/tmp/` mit eigenen synthetischen Tabellen, installiertem CopyMyPage-Kandidaten und einem veröffentlichten synthetischen AGB-Artikel mit Volltext. Der Test verwendet die genannte Artikel-ID und zwei synthetische Veranstaltungs-IDs. Er öffnet keinen Checkout und benötigt keinen J2Commerce-Shop.
+
+Nach der [PHP-CLI-Initialisierung](#php-cli-profil-initialisieren) aus dem Repository-Hauptverzeichnis ausführen. Pfad und Artikel-ID auf den eigenen synthetischen Klon setzen.
+
+```powershell
+$cmpRoutingPhp = 'C:/wamp/bin/php/php8.4.28/php.exe'
+$cmpRoutingRoot = 'C:/wamp/www/joomla6_test/tmp/<synthetischer-klon>'
+$cmpRoutingArticle = 1
+$cmpRoutingOptions = @(
+    '-d','xdebug.mode=off','-d','zend.exception_ignore_args=1','-d','allow_url_fopen=0',
+    '-d','disable_functions=curl_exec,curl_multi_exec,fsockopen,pfsockopen,stream_socket_client,socket_connect,socket_sendto,mail'
+)
+foreach ($cmpRoutingMode in 'nonsef','sef') {
+    & $cmpRoutingPhp @cmpRoutingOptions test/com_copymypage/routing-regression.php $cmpRoutingRoot $cmpRoutingMode $cmpRoutingArticle
+    if ($LASTEXITCODE -ne 0) { throw "Routing-Regression fehlgeschlagen: $cmpRoutingMode" }
+}
+```
+
+Erwartet werden pro Modus sieben bestandene Assertions. Der Test prüft die Artikeldeduplizierung, Snapshot-Zuordnung, rohe AGB-Route, Zielartikel und die relative oder absolute URL-Form. Ein simulierter Routerfehler belegt, dass das Layout den J2Commerce-Fallback direkt rendert. Die echte Bestellübersicht, #191 mit Source und Min in beiden SEF-Modi, tatsächliche HTTP-Fehlergrenzen und die #195-Checkout-/Zahlungsmatrix bleiben Teil der Integrationsabnahme. [Abnahme dev0.0.31](milestones/dev0.0.31.md)
+
 ## Ergebnisse und Pflege
 
 Gemessene Ergebnisse gehören mit Datum, Quellenstand, Treiber, Testdaten und simulierten beziehungsweise echten Schnittstellen in den zugehörigen Meilensteinindex. Ein historisch bestandener Test belegt keine erneute Ausführung nach einer Änderung.

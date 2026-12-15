@@ -251,6 +251,14 @@ Interpreter:
 
 `C:\wamp\bin\php\php8.4.28\php.exe`
 
+### Joomla-Routing und URL-Ausgabe
+
+- Bei eindeutigem Zielclient `Route::link('site', …)` oder `Route::link('administrator', …)` verwenden. `Route::_()` bleibt für den fachlich beabsichtigten aktiven Client zulässig.
+- Interne Verarbeitung, Redirects, JSON und gespeicherte URL-Felder erhalten unmaskierte URLs. Am HTML-Ausgabepunkt, etwa in `href` oder `action`, genau einmal kontextgerecht maskieren. Bei bereits gerouteten URLs den Vertrag des Lieferanten prüfen und unnötiges erneutes Routing vermeiden.
+- Für TLS die jeweils gültige Konstante `Route::TLS_IGNORE`, `Route::TLS_FORCE` oder `Route::TLS_DISABLE` verwenden. Relative und absolute Semantik, Menükontext, Itemid und Sprache bei Änderungen erhalten.
+- Routerfehler an der fachlich zuständigen Grenze bewusst behandeln. Für Joomla 7 einplanen, dass `Route::_()` eine `RuntimeException` nicht mehr in `null` umwandelt. Vorhandene Fallback-, ACL-, CSRF-, Signatur-, Callback- und Integritätsverträge erhalten.
+- Betroffene Routen mit und ohne SEF regressionsprüfen. Tatsächliche Query-Namen, relevante Zielaktionen, Redirects und JSON-Daten kontrollieren. Bei dynamischem Client, Itemid oder Sprache die betroffenen Varianten prüfen.
+
 ### XML
 
 Geänderte XML-Dateien müssen syntaktisch valide sein. Bei Joomla-Formularen zusätzlich Feldnamen, Feldtypen, Attribute, IDs, Pflichtfelder und Sprachreferenzen prüfen.
