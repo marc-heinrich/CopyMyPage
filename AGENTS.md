@@ -203,6 +203,8 @@ Read-only-Befehle wie `git status`, `git diff`, `git log` und `git show` sind zu
 
 Versionsnummern, Changelogs, Paketbuilds, Release-Archive, Tags und GitHub-Releases nur auf ausdrücklichen Auftrag ändern oder erzeugen. Während normaler Entwicklungsarbeit keine eigenständigen Versionssprünge oder Release-Schritte durchführen.
 
+**Paketierung durch den Maintainer.** Der Maintainer erstellt aus den Erweiterungen unter `src/` die Teilarchive in `pkg_copymypage/subpackages/` und packt das finale Installations-ZIP selbst. Ausdrücklich beauftragte Testbuilds erstellt Codex in einem separaten Verzeichnis. Die regulären Teilarchive und das finale ZIP bleiben dabei unverändert. Codex ordnet Prüfsummen und Testergebnisse dem jeweils geprüften Archiv zu.
+
 ---
 
 ## 7. Design- und CSS-Quelle
