@@ -383,7 +383,7 @@ final class OrderCheckoutService
             throw new \DomainException(Text::_('COM_COPYMYPAGE_ORDER_REVIEW_ERROR_CONFLICT'));
         }
 
-        $typedEvents   = PaymentIntegrationContract::assertEntry('checkout_preview') === '11.0.0';
+        $typedEvents   = in_array(PaymentIntegrationContract::assertEntry('checkout_preview'), ['11.0.0', '11.1.0'], true);
         $eventIds      = $this->extractEventIds($reviewState);
         $eventSettings = $this->loadEventSettings($eventIds);
         $termsState    = $this->loadTerms($eventSettings);

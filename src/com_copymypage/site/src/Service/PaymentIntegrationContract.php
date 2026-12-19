@@ -44,7 +44,7 @@ final class PaymentIntegrationContract
             if ($entry === 'native_manual_release' && $vendorVersion !== '10.12.4') {
                 throw new \RuntimeException('manual_release_version_unqualified');
             }
-            if ($vendorVersion === '11.0.0' && in_array($entry, ['checkout_preview', 'free_checkout', 'native_payment'], true)) {
+            if (in_array($vendorVersion, ['11.0.0', '11.1.0'], true) && in_array($entry, ['checkout_preview', 'free_checkout', 'native_payment'], true)) {
                 $contracts[] = 'native_events';
             }
             $scoped = in_array($entry, [

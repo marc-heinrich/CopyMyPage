@@ -54,6 +54,14 @@
         "administrator/components/com_dpcalendar/src/Table/BookingTable.php": "4fffd6a9a3cafe18e4228bb6c95872539634a735fada843c87a7172f37cc72ad",
         "administrator/components/com_dpcalendar/src/Table/TicketTable.php": "1e46a4aea5921988db7c44fd7ba5c0bfc9dd69c2f3f4071340be5c9307eceda0",
         "administrator/components/com_dpcalendar/src/Booking/Stages/SetupForMail.php": "891489c2235aa9e1a169fcd5a5819c367a8c41449e8f0fe823824b65fd80a159"
+      },
+      "11.1.0": {
+        "administrator/components/com_dpcalendar/src/Model/BookingModel.php": "61f853523eae9513965467ce327b77a2759febe2069bbb01ba0252759d56fdbf",
+        "administrator/components/com_dpcalendar/src/Model/TicketModel.php": "1494873c4ccac82bcbfaf60db11ae231464acc9f52ccffa46d2ee4a8fc99a72a",
+        "administrator/components/com_dpcalendar/src/Model/TicketsModel.php": "f1f470c4841e8e72dceeb95ae891b4050e044f8881f57e896e29ecd15f247325",
+        "administrator/components/com_dpcalendar/src/Table/BookingTable.php": "4fffd6a9a3cafe18e4228bb6c95872539634a735fada843c87a7172f37cc72ad",
+        "administrator/components/com_dpcalendar/src/Table/TicketTable.php": "1e46a4aea5921988db7c44fd7ba5c0bfc9dd69c2f3f4071340be5c9307eceda0",
+        "administrator/components/com_dpcalendar/src/Booking/Stages/SetupForMail.php": "891489c2235aa9e1a169fcd5a5819c367a8c41449e8f0fe823824b65fd80a159"
       }
     },
     "native_deletion_task": {
@@ -63,6 +71,10 @@
       },
       "11.0.0": {
         "plugins/task/dpcalendar/src/Extension/DPCalendar.php": "4ef9409e1ce655b3c22aedf73010b521e1a0bba5d46958b745f3c7fdefaa1df7",
+        "plugins/task/dpcalendar/services/provider.php": "e6447c616e1da4dcc452a15ede686d8362e119b322b15ed821cc41dd85171162"
+      },
+      "11.1.0": {
+        "plugins/task/dpcalendar/src/Extension/DPCalendar.php": "f9f51219eaccb70c536fcca83d9074b2172f2ca48412af089a9b0edb2ee58682",
         "plugins/task/dpcalendar/services/provider.php": "e6447c616e1da4dcc452a15ede686d8362e119b322b15ed821cc41dd85171162"
       }
     },
@@ -87,6 +99,14 @@
         "components/com_dpcalendar/src/View/Booking/HtmlView.php": "c1008692dcce17680707b17a504f853a9034621e1a0e4521202cc3025fd1ee00",
         "components/com_dpcalendar/tmpl/booking/pay.php": "0a2b1c42c26f41028c82f96ff0e6f9a9c8ee40b6953341103f481355adbef49b",
         "plugins/dpcalendarpay/paypal/services/provider.php": "5326469de1df7332971d4d02bb49d1fceeaa580d8f9c31f168259c005720ee66"
+      },
+      "11.1.0": {
+        "administrator/components/com_dpcalendar/src/Plugin/PaymentPlugin.php": "00dcd18b34f1f4c82f4ccd6c76245cfe9a6e0e8a4d8a1664d017a46d398dbed9",
+        "components/com_dpcalendar/src/Controller/BookingController.php": "e14f0877d04845e7fb3b6a9d0d8267299c2e902c78f215976c26ef0b76a53f78",
+        "plugins/dpcalendarpay/paypal/src/Extension/PayPal.php": "115e0ce075618ffd646d9002da09e06b52321aa4a7b2059e37492e32fba5446d",
+        "components/com_dpcalendar/src/View/Booking/HtmlView.php": "c1008692dcce17680707b17a504f853a9034621e1a0e4521202cc3025fd1ee00",
+        "components/com_dpcalendar/tmpl/booking/pay.php": "0a2b1c42c26f41028c82f96ff0e6f9a9c8ee40b6953341103f481355adbef49b",
+        "plugins/dpcalendarpay/paypal/services/provider.php": "5326469de1df7332971d4d02bb49d1fceeaa580d8f9c31f168259c005720ee66"
       }
     },
     "checkout_preview": {
@@ -103,6 +123,13 @@
         "administrator/components/com_dpcalendar/src/Model/BookingModel.php": "61f853523eae9513965467ce327b77a2759febe2069bbb01ba0252759d56fdbf",
         "administrator/components/com_dpcalendar/src/Plugin/PaymentPlugin.php": "00dcd18b34f1f4c82f4ccd6c76245cfe9a6e0e8a4d8a1664d017a46d398dbed9",
         "components/com_dpcalendar/src/Controller/BookingController.php": "e4b07080405ee8ebd5371c69d7a82907dd9e42ec66becf24002f306533b089fc"
+      },
+      "11.1.0": {
+        "administrator/components/com_dpcalendar/src/Booking/Stages/SetupForNew.php": "52b6c0ca6826834fccb1294a1c233044852b696a524d72ef02a93e324836a186",
+        "administrator/components/com_dpcalendar/src/Booking/Stages/CollectEventsAndTickets.php": "0e51ce5112aa2740c24838cdee0398ac36ef10eaffb2064123624e19f69924a7",
+        "administrator/components/com_dpcalendar/src/Model/BookingModel.php": "61f853523eae9513965467ce327b77a2759febe2069bbb01ba0252759d56fdbf",
+        "administrator/components/com_dpcalendar/src/Plugin/PaymentPlugin.php": "00dcd18b34f1f4c82f4ccd6c76245cfe9a6e0e8a4d8a1664d017a46d398dbed9",
+        "components/com_dpcalendar/src/Controller/BookingController.php": "e14f0877d04845e7fb3b6a9d0d8267299c2e902c78f215976c26ef0b76a53f78"
       }
     },
     "native_booking_mail": {
@@ -123,10 +150,28 @@
         "administrator/components/com_dpcalendar/src/Booking/Stages/SendPaidBookingMail.php": "16f5b1da5942d030a5a0b33a36797e435527ef86a353a131ff04458ce8b6e47b",
         "administrator/components/com_dpcalendar/src/Booking/Stages/SendNotificationMail.php": "9e3e08881be7506fe4fec2d70890ba04a005ede3b8e5fe9d9dfcfcd5558a9cde",
         "administrator/components/com_dpcalendar/src/Booking/Stages/SetupForMail.php": "891489c2235aa9e1a169fcd5a5819c367a8c41449e8f0fe823824b65fd80a159"
+      },
+      "11.1.0": {
+        "administrator/components/com_dpcalendar/src/Model/BookingModel.php": "61f853523eae9513965467ce327b77a2759febe2069bbb01ba0252759d56fdbf",
+        "administrator/components/com_dpcalendar/src/Mail/MustacheMailTemplate.php": "213ec7e29b3a199cf50db206b90a6bad4eb412fa8b023e840bfc24eb9bf75ee1",
+        "administrator/components/com_dpcalendar/src/Mail/NotificationMailTrait.php": "d918a0781d1bafff3f9ea64abbf9dd5003e61ba0dd27d36c9685180b4c82a505",
+        "administrator/components/com_dpcalendar/src/Booking/Stages/SendNewBookingMail.php": "522b6dd9c018b9e6f6b48615ff8f7bf4176a80ad97455e8089a130d01302f275",
+        "administrator/components/com_dpcalendar/src/Booking/Stages/SendPaidBookingMail.php": "16f5b1da5942d030a5a0b33a36797e435527ef86a353a131ff04458ce8b6e47b",
+        "administrator/components/com_dpcalendar/src/Booking/Stages/SendNotificationMail.php": "9e3e08881be7506fe4fec2d70890ba04a005ede3b8e5fe9d9dfcfcd5558a9cde",
+        "administrator/components/com_dpcalendar/src/Booking/Stages/SetupForMail.php": "891489c2235aa9e1a169fcd5a5819c367a8c41449e8f0fe823824b65fd80a159"
       }
     },
     "native_events": {
       "11.0.0": {
+        "administrator/components/com_dpcalendar/src/Event/DPCalendarEvent.php": "e79a26e3064292ed53223900bbec0d29f93db6ebcaf7bbd876530530b785807d",
+        "administrator/components/com_dpcalendar/src/Event/PaymentProvidersEvent.php": "bd56bb6dfa592f240c84353eb4b4dcf8e5619d0118fd5a1d2c8689ce1e2ee411",
+        "administrator/components/com_dpcalendar/src/Event/PaymentNewEvent.php": "01ddd4df4b18b7031a2882ef95a823ec779c31147a9c873de7b8a681b9bba259",
+        "administrator/components/com_dpcalendar/src/Event/PaymentCallBackEvent.php": "a8d13c13cbb517c1e4a66d04ab58f5d93c0878fc6d48e9a37be10f0180706941",
+        "administrator/components/com_dpcalendar/src/Event/AfterBookingFinishedEvent.php": "5f41e335aaf8a7300856911f9a726c9f2c273304c058e7185c9e1332823cd054",
+        "administrator/components/com_dpcalendar/src/Event/BeforeSendMailEvent.php": "f06bbc4a1f1a61af94f687cc1b8dd424063ac91cfff980ba958921b34fa2e8f2",
+        "administrator/components/com_dpcalendar/src/Event/AfterSendMailEvent.php": "a0d87dabded791e5f41740e06b9c64cf01647ad2a242b5e74fbadc69a910f821"
+      },
+      "11.1.0": {
         "administrator/components/com_dpcalendar/src/Event/DPCalendarEvent.php": "e79a26e3064292ed53223900bbec0d29f93db6ebcaf7bbd876530530b785807d",
         "administrator/components/com_dpcalendar/src/Event/PaymentProvidersEvent.php": "bd56bb6dfa592f240c84353eb4b4dcf8e5619d0118fd5a1d2c8689ce1e2ee411",
         "administrator/components/com_dpcalendar/src/Event/PaymentNewEvent.php": "01ddd4df4b18b7031a2882ef95a823ec779c31147a9c873de7b8a681b9bba259",

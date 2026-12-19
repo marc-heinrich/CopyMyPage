@@ -47,12 +47,12 @@ final class IntegrationSourceProfiles
     ];
 
     private const VERSIONED_CONTRACTS = [
-        'checkout_preview' => ['10.12.4', '11.0.0'],
-        'native_booking_mail' => ['10.12.4', '11.0.0'],
-        'native_payment' => ['10.12.4', '11.0.0'],
-        'native_deletion' => ['10.12.4', '11.0.0'],
-        'native_deletion_task' => ['10.12.4', '11.0.0'],
-        'native_events' => ['11.0.0'],
+        'checkout_preview' => ['10.12.4', '11.0.0', '11.1.0'],
+        'native_booking_mail' => ['10.12.4', '11.0.0', '11.1.0'],
+        'native_payment' => ['10.12.4', '11.0.0', '11.1.0'],
+        'native_deletion' => ['10.12.4', '11.0.0', '11.1.0'],
+        'native_deletion_task' => ['10.12.4', '11.0.0', '11.1.0'],
+        'native_events' => ['11.0.0', '11.1.0'],
     ];
 
     private const REQUIRED = [
