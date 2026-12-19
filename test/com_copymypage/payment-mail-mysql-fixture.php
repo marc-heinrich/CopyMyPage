@@ -114,7 +114,7 @@ function setProviderFixture621(string $provider,bool $free): void
     $db->setQuery('UPDATE #__copymypage_ticket_carts SET payment_provider='.$db->quote($provider).',terms_snapshot='.$db->quote(json_encode($snapshot,JSON_THROW_ON_ERROR)))->execute();
 }
 
-function enableSimulatedMails621(?Closure $onNativeData=null): array
+function enableSimulatedMails621(?Closure $onNativeData=null, ?string $mailStyle=null): array
 {
     global $app,$db,$container;
     $factory=new LabMailFactory($onNativeData);
@@ -126,23 +126,26 @@ function enableSimulatedMails621(?Closure $onNativeData=null): array
     $cache=new ReflectionProperty(ComponentHelper::class,'components');
     $components=$cache->getValue();
     $components['com_mails']=new Joomla\CMS\Component\ComponentRecord(['id'=>5,'option'=>'com_mails','enabled'=>1,
-        'params'=>'{"alternative_mailconfig":1,"disable_htmllayout":0,"mail_style":"plaintext"}']);
+        'params'=>json_encode(['alternative_mailconfig'=>1,'disable_htmllayout'=>0,'mail_style'=>$mailStyle ?? 'plaintext'],JSON_THROW_ON_ERROR)]);
     $cache->setValue(null,$components);
     $observed=[];
-    $listener=static function($event) use (&$observed): void {
+    $listener=static function($event) use (&$observed,$mailStyle): void {
         $mail=$event->getTemplate()->getMailerInstance();
         $observed[]=['host'=>$mail->Host,'user'=>$mail->Username,'pass'=>$mail->Password,'auth'=>$mail->AuthType,'oauth'=>$mail->getOAuth()];
-        $mail->addStringAttachment('SYNTHETIC PDF BYTES','synthetic-ticket.pdf','base64','application/pdf');
+        if ($mailStyle===null) {
+            $mail->addStringAttachment('SYNTHETIC PDF BYTES','synthetic-ticket.pdf','base64','application/pdf');
+        }
     };
     $app->getDispatcher()->addListener('onMailBeforeRendering',$listener,PHP_INT_MAX);
-    foreach(['booking_include_receipt'=>0,'booking_include_tickets'=>0,'booking_include_ics'=>0,
+    foreach(['booking_include_receipt'=>(int)($mailStyle!==null),'booking_include_tickets'=>(int)($mailStyle!==null),'booking_include_ics'=>(int)($mailStyle!==null),
         'booking_send_mail_new'=>2,'booking_send_mail_paid'=>2] as $key=>$value) {
         ComponentHelper::getParams('com_dpcalendar')->set($key,$value);
         $app->getParams('com_dpcalendar')->set($key,$value);
     }
     foreach(['com_dpcalendar.booking.user.pay','com_dpcalendar.booking.user.new','com_dpcalendar.booking.update'] as $id) {
         insertN189('mail_templates',['template_id'=>$id,'extension'=>'com_dpcalendar','language'=>'','subject'=>'Synthetic subject',
-            'body'=>'Synthetic body','htmlbody'=>'<p>Synthetic body</p>','attachments'=>'',
+            'body'=>$mailStyle===null?'Synthetic body':'SYNTHETIC_PLAIN_BODY',
+            'htmlbody'=>$mailStyle===null?'<p>Synthetic body</p>':'<p>SYNTHETIC_HTML_BODY</p>','attachments'=>'',
             'params'=>'{"alternative_mailconfig":1,"mailer":"smtp","mailfrom":"synthetic@example.invalid","smtpauth":1,"smtpport":2525,"disable_htmllayout":0}']);
     }
     return [$factory,static function() use (&$observed): array { return $observed; }];

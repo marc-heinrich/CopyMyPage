@@ -21,11 +21,13 @@ if ($joomlaRoot === false || !is_file($joomlaRoot . '/includes/defines.php')) {
 define('JPATH_BASE', $joomlaRoot);
 require JPATH_BASE . '/includes/defines.php';
 $loader = require JPATH_LIBRARIES . '/vendor/autoload.php';
+$installedCandidate = in_array('--installed-candidate', $argv, true);
 foreach ([
     'Joomla\\CMS\\' => JPATH_LIBRARIES . '/src',
+    'DigitalPeak\\Component\\DPCalendar\\Administrator\\' => JPATH_ADMINISTRATOR . '/components/com_dpcalendar/src',
     'DigitalPeak\\Component\\DPCalendar\\Site\\' => JPATH_SITE . '/components/com_dpcalendar/src',
-    'Joomla\\Component\\CopyMyPage\\Site\\' => dirname(__DIR__, 2) . '/src/com_copymypage/site/src',
-    'Joomla\\Plugin\\System\\CopyMyPage\\' => dirname(__DIR__, 2) . '/src/plg_system_copymypage/src',
+    'Joomla\\Component\\CopyMyPage\\Site\\' => $installedCandidate ? JPATH_SITE . '/components/com_copymypage/src' : dirname(__DIR__, 2) . '/src/com_copymypage/site/src',
+    'Joomla\\Plugin\\System\\CopyMyPage\\' => $installedCandidate ? JPATH_SITE . '/plugins/system/copymypage/src' : dirname(__DIR__, 2) . '/src/plg_system_copymypage/src',
 ] as $namespace => $path) {
     $loader->addPsr4($namespace, $path);
 }
@@ -175,7 +177,8 @@ foreach ([
     'copymypage_seats' => 'id INTEGER PRIMARY KEY',
     'copymypage_event_seats' => 'id INTEGER PRIMARY KEY,seat_id INTEGER,event_id INTEGER,cart_id INTEGER,ticket_id INTEGER,status INTEGER,assignment_order INTEGER,price_index INTEGER',
     'copymypage_payment_attempts' => 'id INTEGER PRIMARY KEY,booking_id INTEGER,provider_id TEXT,order_id TEXT',
-    'extensions' => 'id INTEGER PRIMARY KEY,type TEXT,folder TEXT,element TEXT,enabled INTEGER,params TEXT',
+    'extensions' => 'extension_id INTEGER PRIMARY KEY,type TEXT,folder TEXT,element TEXT,enabled INTEGER,params TEXT,manifest_cache TEXT',
+    'schemas' => 'extension_id INTEGER PRIMARY KEY,version_id TEXT',
 ] as $table => $columns) {
     $db->setQuery('CREATE TABLE #__' . $table . ' (' . $columns . ')')->execute();
 }
@@ -185,12 +188,17 @@ function fixture(string $provider = 'paypal-73'): void
     global $db, $input, $app, $identity, $model;
     foreach (['dpcalendar_bookings', 'copymypage_ticket_carts', 'dpcalendar_tickets', 'dpcalendar_events',
         'copymypage_ticket_cart_items', 'copymypage_seats', 'copymypage_event_seats',
-        'copymypage_payment_attempts', 'extensions'] as $table) {
+        'copymypage_payment_attempts', 'extensions', 'schemas'] as $table) {
         $db->setQuery('DELETE FROM #__' . $table)->execute();
     }
     $id = substr($provider, 7);
     $params = json_encode(['providers' => ['instance' => ['id' => $id, 'state' => '1', 'sandbox' => '1']]]);
-    $db->setQuery("INSERT INTO #__extensions VALUES (1,'plugin','dpcalendarpay','paypal',1," . $db->quote($params) . ')')->execute();
+    $db->setQuery("INSERT INTO #__extensions (extension_id,type,folder,element,enabled,params) VALUES (1,'plugin','dpcalendarpay','paypal',1," . $db->quote($params) . ')')->execute();
+    $core = simplexml_load_file(JPATH_ADMINISTRATOR . '/manifests/files/joomla.xml');
+    $calendar = simplexml_load_file(JPATH_ADMINISTRATOR . '/components/com_dpcalendar/dpcalendar.xml');
+    $schema = Joomla\Component\CopyMyPage\Site\Service\IntegrationSourceProfiles::coreSchema(JPATH_ROOT);
+    $db->setQuery("INSERT INTO #__extensions (extension_id,type,element,manifest_cache) VALUES (100,'file','joomla'," . $db->quote(json_encode(['version'=>(string)$core->version])) . "),(101,'component','com_dpcalendar'," . $db->quote(json_encode(['version'=>(string)$calendar->version])) . ')')->execute();
+    $db->setQuery("INSERT INTO #__schemas VALUES (100," . $db->quote($schema) . ')')->execute();
     $db->setQuery("INSERT INTO #__dpcalendar_bookings VALUES (19001,190,'synthetic-uid',3,26,'EUR'," . $db->quote($provider) . ",0,'synthetic-order','synthetic-booking-capability')")->execute();
     $snapshot = ['version' => 2, 'cartRevision' => 0, 'acceptedAt' => '2026-10-29 00:00:00',
         'bookingOwner' => ['userId' => 190], 'provider' => ['id' => $provider, 'currency' => 'EUR', 'total' => 26, 'fee' => 0],
@@ -269,7 +277,7 @@ $dispatcher->addListener('onDPPaymentCallBack', function ($event) use ($system) 
 }, Priority::MAX);
 $dispatcher->addListener('onDPPaymentCallBack', function ($event) {
     check($GLOBALS['nativeGuardPassed'], 'Native reservation guard was bypassed');
-    $data = $event->getArgument(1);
+    $data = $event instanceof DigitalPeak\Component\DPCalendar\Administrator\Event\PaymentCallBackEvent ? $event->getData() : $event->getArgument(1);
     check(($data['token'] ?? null) === 'synthetic-provider-order', 'Provider query token was overwritten');
     check(($data['PayerID'] ?? null) === 'synthetic-payer', 'Provider payer context was lost');
     ++$GLOBALS['boundaries'];

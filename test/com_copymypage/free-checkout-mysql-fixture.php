@@ -35,7 +35,7 @@ final class LabLookupFactory extends NativeFixtureFactory189
                 }
             };
         }
-        return $name===$this->lookup && $prefix==='Site' ? $this->result : parent::createModel($name,$prefix,$config);
+        return ($name===$this->lookup || ($this->lookup==='Events' && $name==='Event')) && $prefix==='Site' ? $this->result : parent::createModel($name,$prefix,$config);
     }
 }
 
@@ -47,22 +47,65 @@ function completeFreeCheckout621(bool $paid = false): void
     require_once JPATH_ROOT.'/components/com_copymypage/src/Service/PaymentIntegrationContract.php';
     $other=new $driverClass($connectionOptions);$other->connect();
     $paidMail=[];
-    [$mailFactory]=enableSimulatedMails621($paid ? static function(string $mime,string $recipient) use($other,&$paidMail): bool {
+    $mailStyle=getenv('CMP_TEST_MAIL_STYLE');
+    $mailStyle=$mailStyle===false ? null : $mailStyle;
+    if ($mailStyle!==null && !in_array($mailStyle,['plaintext','html','both'],true)) {
+        throw new RuntimeException('Invalid CMP_TEST_MAIL_STYLE.');
+    }
+    $pdfFiles=[];
+    if ($mailStyle!==null) {
+        $runtime=realpath('C:/wamp/copymypage-test-runtime/cli/tmp');
+        if ($runtime===false || realpath(sys_get_temp_dir())!==$runtime) {
+            throw new RuntimeException('Native PDF fixture requires isolated CLI temp.');
+        }
+        $pdfDirectory=$runtime.'/cmp189n-pdf-'.bin2hex(random_bytes(6));
+        if (!mkdir($pdfDirectory)) { throw new RuntimeException('Cannot create private PDF directory.'); }
+        register_shutdown_function(static function() use ($pdfDirectory):void {
+            if (is_dir($pdfDirectory) && count(scandir($pdfDirectory))===2) { rmdir($pdfDirectory); }
+        });
+        $app->set('tmp_path',$pdfDirectory);
+        $dispatcher->addListener('onDPCalendarAfterCreatePDFFile',static function($event) use (&$pdfFiles,$pdfDirectory):void {
+            $file=method_exists($event,'getFileName') ? $event->getFileName() : $event->getArgument(1);
+            verifyN189(realpath(dirname($file))===realpath($pdfDirectory),'Native PDF path incorrect.');
+            $bytes=file_get_contents($file);
+            verifyN189(is_string($bytes) && str_starts_with($bytes,'%PDF-') && str_contains(substr($bytes,-128),'%%EOF'),'Native PDF format incorrect.');
+            $pdfFiles[$file]=hash('sha256',$bytes);
+        });
+    }
+    $verifyPdfMime=static function(string $mime) use (&$pdfFiles,$mailStyle):void {
+        if ($mailStyle===null) { return; }
+        preg_match_all('~^JVBERi0[A-Za-z0-9+/=\r\n]+~m',$mime,$matches);
+        $hashes=array_map(static fn(string $part):string=>hash('sha256',base64_decode($part,true)),$matches[0]);
+        $expected=array_values($pdfFiles);
+        sort($hashes); sort($expected);
+        verifyN189(count($expected)===6 && $hashes===$expected,'MIME did not preserve all six real native PDFs.');
+    };
+    $verifyPdfCleanup=static function() use (&$pdfFiles,$mailStyle):void {
+        if ($mailStyle===null) { return; }
+        verifyN189(count($pdfFiles)===6 && count(array_filter(array_keys($pdfFiles),'is_file'))===0,'Native PDF attachment cleanup incomplete.');
+    };
+    [$mailFactory]=enableSimulatedMails621($paid ? static function(string $mime,string $recipient) use($other,&$paidMail,$verifyPdfMime,$mailStyle): bool {
+        $verifyPdfMime($mime);
         $paidMail[]=[
             'recipient'=>$recipient,
             'activeBookings'=>(int)$other->setQuery('SELECT COUNT(*) FROM #__dpcalendar_bookings WHERE state=1 AND price=65')->loadResult(),
             'activeTickets'=>(int)$other->setQuery('SELECT COUNT(*) FROM #__dpcalendar_tickets WHERE state=1')->loadResult(),
             'ics'=>substr_count($mime,'Content-Type: text/calendar'),
         ];
+        if ($mailStyle!==null) {
+            $paidMail[array_key_last($paidMail)]+=['pdfs'=>substr_count($mime,'JVBERi0'),
+                'plain'=>str_contains($mime,'SYNTHETIC_PLAIN_BODY'),'html'=>str_contains($mime,'SYNTHETIC_HTML_BODY')];
+        }
         return true;
-    } : null);
+    } : null,$mailStyle);
     $app->loadIdentity($container->get(UserFactoryInterface::class)->loadUserById(190));
     $app->set('secret','isolated-synthetic-secret');
     $app->getInput()->set('option','com_copymypage');
     $app->getSession()->set('com_dpcalendar.booking_id',0);
-    ComponentHelper::getParams('com_dpcalendar')->set('booking_send_mail_new',0);
+    ComponentHelper::getParams('com_dpcalendar')->set('booking_send_mail_new',$mailStyle===null?0:2);
+    if ($mailStyle!==null) { $app->getParams()->set('booking_send_mail_new',2); }
     ComponentHelper::getParams('com_dpcalendar')->set('component_notifications',
-        $paid ? [] : [['action'=>'com_dpcalendar.booking.update','groups'=>[8]]]);
+        $paid || $mailStyle!==null ? [] : [['action'=>'com_dpcalendar.booking.update','groups'=>[8]]]);
     ComponentHelper::getParams('com_dpcalendar')->set('event_form_terms',5);
 
     foreach(['Contact'=>'com_contact','Content'=>'com_content','Menus'=>'com_menus'] as $ns=>$name) {
@@ -101,6 +144,7 @@ function completeFreeCheckout621(bool $paid = false): void
         public function __construct(private readonly object $fixtureEvent) {}
         public function setState($key,$value): void {}
         public function getItems(): array { return [clone $this->fixtureEvent]; }
+        public function getItem($id): object { return clone $this->fixtureEvent; }
     }));
     insertN189('modules',['title'=>'Synthetic tickets','module'=>'mod_copymypage_tickets','client_id'=>0,'published'=>1,
         'position'=>'tickets','params'=>'{"tickets_default_calendarIds":[1],"tickets_default_monthsAhead":24}']);
@@ -122,10 +166,18 @@ function completeFreeCheckout621(bool $paid = false): void
     $integrity=new BookingIntegrityService($db);
     $attempts=new PaymentAttemptRepository($db,$integrity);
     $committedAtData=false;
-    $smtp=new LabSmtp(static function($mime,$recipient) use($other,&$committedAtData): bool {
+    $smtp=new LabSmtp(static function($mime,$recipient) use($other,&$committedAtData,$verifyPdfMime,$mailStyle): bool {
+        $verifyPdfMime($mime);
         $committedAtData=(int)$other->setQuery('SELECT COUNT(*) FROM #__dpcalendar_bookings WHERE state=1 AND price=0')->loadResult()===1
             && (int)$other->setQuery('SELECT COUNT(*) FROM #__copymypage_mail_outbox WHERE state='.$other->quote('sending'))->loadResult()===1
-            && $recipient==='synthetic-189@example.invalid' && str_contains($mime,'synthetic-ticket.pdf');
+            && ($mailStyle===null
+                ? $recipient==='synthetic-189@example.invalid' && str_contains($mime,'synthetic-ticket.pdf')
+                : $recipient==='synthetic@example.invalid' && substr_count($mime,'JVBERi0')===6
+                    && str_contains($mime,'SYNTHETIC_PLAIN_BODY')===($mailStyle!=='html')
+                    && str_contains($mime,'SYNTHETIC_HTML_BODY')===($mailStyle!=='plaintext'));
+        if ($mailStyle!==null) {
+            echo 'PDF MIME: ',json_encode(['pdfs'=>substr_count($mime,'JVBERi0'),'plain'=>str_contains($mime,'SYNTHETIC_PLAIN_BODY'),'html'=>str_contains($mime,'SYNTHETIC_HTML_BODY')]),PHP_EOL;
+        }
         return $committedAtData;
     });
     $outbox=new PaymentOutboxService($db,$app,$integrity,$attempts,$mailFactory,static function()use($smtp):Mail{
@@ -168,9 +220,13 @@ function completeFreeCheckout621(bool $paid = false): void
         checkoutCallback189($dispatcher,$booking,['PayerID'=>'SYNTHETIC']);
         verifyN189($provider->captures===1 && $integrity->inspect($result['bookingId'])['valid'],
             'The native return did not preserve the checked-out booking.');
-        verifyN189($paidMail===[['recipient'=>'synthetic@example.invalid','activeBookings'=>1,'activeTickets'=>5,'ics'=>1]],
+        $expectedMail=['recipient'=>'synthetic@example.invalid','activeBookings'=>1,'activeTickets'=>5,'ics'=>1];
+        if ($mailStyle!==null) { $expectedMail+=['pdfs'=>6,'plain'=>$mailStyle!=='html','html'=>$mailStyle!=='plaintext']; }
+        verifyN189($paidMail===[$expectedMail],
             'Expected one native paid mail with a calendar and committed booking/tickets: '.json_encode($paidMail));
+        $verifyPdfCleanup();
         finishCallbackN189($container->get(Joomla\Component\CopyMyPage\Site\Service\NativeReservationService::class),$result['bookingId']);
+        if ($mailStyle!==null) { echo 'PDF MIME: ',json_encode($paidMail),PHP_EOL; }
         $other->disconnect();
         echo 'RESULT complete native paid checkout: ',$GLOBALS['assertionsN189']," assertions; external calls: 0\n";
         return;
@@ -178,8 +234,9 @@ function completeFreeCheckout621(bool $paid = false): void
     $result=$checkout->checkout($preview['expectedRevision'],true,'',$preview['checkoutSignature']);
     verifyN189(!$result['paymentRequired'] && $result['bookingId']>0 && $integrity->inspect($result['bookingId'])['valid'] &&
         $attempts->getForBooking($result['bookingId'])===null,'Complete free checkout persisted an eligible original native booking with no payment');
+    $verifyPdfCleanup();
     verifyN189($committedAtData && $mailFactory->directSends===0,'Free order emitted only the simulated post-commit mail');
     $other->disconnect();
-    echo "PASS complete free OrderCheckoutService entry, cart conversion, native tickets and post-commit group mail\n";
+    echo "PASS complete free OrderCheckoutService entry, cart conversion, native tickets and post-commit " . ($mailStyle===null ? "group mail\n" : "customer mail with actual native PDFs\n");
     echo 'RESULT complete free checkout: ',$GLOBALS['assertionsN189'],' assertions',PHP_EOL;
 }

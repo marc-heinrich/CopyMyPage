@@ -1,6 +1,6 @@
 <?php
 /**
- * Native DPCalendar 10.12.4 and 11.0.0 qualification; synthetic data, simulated network/mail.
+ * Native DPCalendar 10.12.4, 11.0.0 and 11.1.0 qualification; synthetic data, simulated network/mail.
  * --driver=mysqli (default) or --driver=mysql (PDO MySQL); --baseline reproduces the old PDO rejection.
  * --installed-candidate selects CopyMyPage classes from the isolated core root.
  * --simulate-task-approval creates a process-private approval for each synthetic task run.
@@ -473,8 +473,8 @@ function compatibilityRejection189(string $comparison): void
     $manifest='administrator/components/com_dpcalendar/dpcalendar.xml';
     $version=IntegrationSourceProfiles::manifestVersion($coreRoot189,$manifest);
     $otherVersion=IntegrationSourceProfiles::manifestVersion($peer,$manifest);
-    verifyN189(in_array($version,['10.12.4','11.0.0'],true) && in_array($otherVersion,['10.12.4','11.0.0'],true)
-        && $version!==$otherVersion,'Expected the two supported DPCalendar versions.');
+    verifyN189(in_array($version,['10.12.4','11.0.0','11.1.0'],true) && in_array($otherVersion,['10.12.4','11.0.0','11.1.0'],true)
+        && $version!==$otherVersion,'Expected two distinct supported DPCalendar versions.');
     $catalog=IntegrationSourceProfiles::catalog($registry,IntegrationSourceProfiles::read($coreRoot189,$registry));
     $check=static fn(string $root,string $profile): array =>
         IntegrationSourceProfiles::inspect($root,$registry,'checkout_preview',$coreRoot189,true,$profile);
@@ -501,11 +501,19 @@ function compatibilityRejection189(string $comparison): void
             $files[]=$path;
         }
         verifyN189($check($projection,$version)['issue']===null,'The unmodified source projection did not qualify.');
-        $stage='administrator/components/com_dpcalendar/src/Booking/Stages/SetupForNew.php';
-        verifyN189(copy($peer.'/'.$stage,$projection.'/'.$stage),'Could not project the other manufacturer stage.');
+        verifyN189($check($peer,$otherVersion)['issue']===null,'The comparison source did not qualify.');
+        $different=[];
+        foreach ($catalog['checkout_preview'][$version] as $relative=>$hash) {
+            if (isset($catalog['checkout_preview'][$otherVersion][$relative]) && $catalog['checkout_preview'][$otherVersion][$relative]!==$hash) {
+                $different[]=$relative;
+            }
+        }
+        verifyN189($different!==[],'Expected a changed manufacturer file in the checkout tuple.');
+        $stage=$different[0];
+        verifyN189(copy($peer.'/'.$stage,$projection.'/'.$stage),'Could not project the other manufacturer file.');
         $mixed=$check($projection,$version)['issue'];
         verifyN189($mixed['invariant']==='source_profile_unknown_or_mixed' && $mixed['file']===$stage,
-            'A mixture of original 10 and 11 files passed the pinned profile.');
+            'A mixture of distinct original manufacturer files passed the pinned profile.');
         verifyN189(file_put_contents($projection.'/'.$stage,"<?php\nfinal class SyntheticUnqualifiedStage {}\n")!==false,
             'Could not project an unknown test file.');
         verifyN189($check($projection,$version)['issue']['invariant']==='source_profile_unknown_or_mixed',
@@ -542,7 +550,7 @@ function compatibilityRejection189(string $comparison): void
         catch (RuntimeException $error) { $blocked=str_contains($error->getMessage(),'integration blocked ['.$entry.']'); }
         verifyN189($blocked,'The isolated native candidate unexpectedly admitted a historical entry: '.$entry);
     }
-    if ($version==='11.0.0') {
+    if (in_array($version,['11.0.0','11.1.0'],true)) {
         $legacy=IntegrationSourceProfiles::inspect($coreRoot189,$registry,'booking_mail',scopeOnly:true);
         verifyN189($legacy['issue']['invariant']==='source_profile_unknown_or_mixed',
             'The native profile addition widened the historical mail tuple.');

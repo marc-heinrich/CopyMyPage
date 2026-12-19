@@ -4,6 +4,7 @@ Diese versionierte Ablage enthält Regressionstests und synthetische Eingabedate
 
 ## Einstieg nach Aufgabe
 
+- [Meilenstein CopyMyPage dev0.0.32](milestones/dev0.0.32.md): DPCalendar 11.1.0, Paket- und Upgrade-Abnahme, native Profile, Mail/PDF und Migration.
 - [Meilenstein CopyMyPage dev0.0.28](milestones/dev0.0.28.md): Checkout, native Buchungsbereinigung, Sitzplatzfreigabe und Warenkorbuhr.
 - [PHP-Serverzeit](com_copymypage/ticket-cart-server-time.php) und [JavaScript-Warenkorbuhr](com_copymypage/ticket-cart-clock.test.cjs): Ablaufzeit und Zeitzonen ohne MySQL.
 - [Callback-Bootstrap](com_copymypage/booking-callback-bootstrap.php): Joomla-/DPCalendar-Einstieg mit SQLite im Arbeitsspeicher.
@@ -22,7 +23,7 @@ Ausnahmen für die gezielte Prüfung von Issue #192: `action-log-provider-check.
 
 Benötigt werden je nach Suite PHP 8.4 mit SQLite beziehungsweise MySQL-Erweiterungen, Node.js sowie installierte Joomla-/DPCalendar-Abhängigkeiten. Referenzumgebung ist Joomla 6.2.0 mit DPCalendar 10.12.4.
 
-`booking-callback-bootstrap.php` und `native-reservation-mysql.php` lesen die Joomla-/DPCalendar-Abhängigkeiten standardmäßig aus `C:/wamp/www/joomla6`. Dafür lässt sich `CMP_TEST_JOOMLA_ROOT` auf einen anderen installierten Bibliotheksstand setzen. Es werden dadurch keine CopyMyPage-Quelldateien aus dieser Installation gewählt.
+`booking-callback-bootstrap.php` und `native-reservation-mysql.php` lesen die Joomla-/DPCalendar-Abhängigkeiten standardmäßig aus `C:/wamp/www/joomla6`. Dafür lässt sich `CMP_TEST_JOOMLA_ROOT` auf einen anderen installierten Bibliotheksstand setzen. Der Bootstrap lädt mit der zusätzlichen Option `--installed-candidate` auch die CopyMyPage-Dateien aus diesem Baum. Bei den übrigen Aufrufen dieser beiden Tests stammt CopyMyPage aus `src/`.
 
 Die MySQL-Suiten sind projektspezifisch an `C:/wamp/www/joomla6_test`, das getrennte Schema `joomla_db_test` und dessen beschränkten lokalen DB-Benutzer gebunden. `native-dpcalendar-cleanup-mysql.php` lädt Joomla-/DPCalendar-Komponentenklassen aus der Testinstallation; die originalen Task-/PayPal-Plugins kommen standardmäßig aus `joomla6` und können mit `--source-root` zwischen den beiden vorgesehenen Installationen gewählt werden. Diese Pfadwahl betrifft die nativen Plugins, während CopyMyPage aus `src/` geladen wird.
 
@@ -188,7 +189,7 @@ Bei kompatiblen Ständen wird `healthy` erwartet. Eine offene Joomla-Installatio
 
 ## Native Kompatibilität für Issue #195
 
-Für die Durchläufe gilt die oben beschriebene CLI-Initialisierung. Der reguläre Testroot enthält Joomla 6.2.2 und DPCalendar 11.0.0. Für DPCalendar 10.12.4 separate verifizierte Quellbäume für Joomla 6.2.0, 6.2.1 und 6.2.2 unter TEST-`tmp/` verwenden. Alle Bäume benötigen denselben isolierten CopyMyPage-Kandidaten und die zur jeweiligen DPCalendar-Version gehörenden originalen Task- und PayPal-Plugins.
+Für die Durchläufe gilt die oben beschriebene CLI-Initialisierung. Die ursprüngliche Matrix verwendete Joomla 6.2.2 und DPCalendar 11.0.0 im regulären Testroot. Der aktuelle Testroot enthält DPCalendar 11.1.0. Für die Vergleichsversionen separate verifizierte Quellbäume unter TEST-`tmp/` verwenden. Alle Bäume benötigen denselben isolierten CopyMyPage-Kandidaten und die zur jeweiligen DPCalendar-Version gehörenden originalen Task- und PayPal-Plugins. Für dev0.0.32 gilt zusätzlich die folgende Dreiversionenmatrix.
 
 ```powershell
 $cmpPhp = 'C:/wamp/bin/php/php8.4.28/php.exe'
@@ -226,6 +227,58 @@ foreach ($cmpSource in @($cmpLab) + $cmpTen) {
 Der Treiber gibt Klassenpfade und SHA-256 der geladenen Kandidaten- und Herstellerdateien aus. `--simulate-task-approval` legt die Freigabe der synthetischen Task-Definition ausschließlich unter dem privaten CLI-Temporärpfad ab. Die Suite `task-approval` prüft ohne automatische Freigabe den fehlenden, falschen und nach Definitionsänderung veralteten Freigabewert. Die Sitzfreigabe-Fixture prüft Pfad und separat dokumentierten SHA-256 des #194-Taskplugins. Die vollständige Matrix enthält die Checkout-Matrix mit unabhängigen PayPal-Sollwerten und den Zulassungsprüfungen des nativen Webcrons. Der Generationsheader gehört zum älteren privaten Runner, dessen Tests ausdrücklich über `--runner` gewählt werden.
 
 Die Prüfungen verwenden zufällig präfixierte Tabellen in der isolierten Testdatenbank und simulierte PayPal- und SMTP-Grenzen. Die HTTP-Browserabnahme erfolgt separat. Die CLI-Matrix benötigt keine aktivierten Zahlungsplugins oder Scheduler-Tasks der Testinstallation.
+
+## DPCalendar 11.1.0 und dev0.0.32
+
+Nach der CLI-Initialisierung und verifizierter TEST-Isolation drei originale Herstellerstände (Joomla 6.2.2, DPCalendar 10.12.4, 11.0.0, 11.1.0) vorbereiten. Jeder Baum enthält die qualifizierten CopyMyPage-Klassen und seine originalen DPCalendar-Plugins. Pfade in den folgenden Befehlen auf die tatsächlich geprüften Bäume setzen. Für die nativen Tests wird ausschließlich die isolierte TEST-Datenbank mit zufälligen synthetischen Tabellen verwendet.
+
+```powershell
+$cmpRoots = [ordered]@{
+    dp10  = 'C:/wamp/www/joomla6_test/tmp/<10.12.4>'
+    dp110 = 'C:/wamp/www/joomla6_test/tmp/<11.0.0>'
+    dp111 = 'C:/wamp/www/joomla6_test/tmp/<11.1.0>'
+}
+$cmpIo = @('-d','xdebug.mode=off','-d','zend.exception_ignore_args=1','-d','allow_url_fopen=0',
+    '-d','disable_functions=curl_exec,curl_multi_exec,fsockopen,pfsockopen,stream_socket_client,socket_connect,socket_sendto,mail')
+& $cmpTestPhp @cmpIo test/com_copymypage/native-integration-profile-regression.php `
+    "--dp10=$($cmpRoots.dp10)" "--dp110=$($cmpRoots.dp110)" "--dp111=$($cmpRoots.dp111)"
+foreach ($cmpSource in $cmpRoots.Keys) {
+    $env:CMP_TEST_JOOMLA_ROOT = $cmpRoots[$cmpSource]
+    & $cmpTestPhp @cmpIo test/com_copymypage/booking-callback-bootstrap.php --installed-candidate
+    foreach ($cmpDriver in 'mysqli','mysql') {
+        $cmpArgs = @("--core-root=$($cmpRoots[$cmpSource])","--driver=$cmpDriver",'--installed-candidate','--simulate-task-approval')
+        foreach ($cmpPeer in $cmpRoots.Keys | Where-Object { $_ -ne $cmpSource }) {
+            & $cmpTestPhp @cmpIo test/com_copymypage/native-dpcalendar-cleanup-mysql.php @cmpArgs `
+                --suite=compatibility-rejection "--comparison-root=$($cmpRoots[$cmpPeer])"
+        }
+        Remove-Item Env:CMP_TEST_MAIL_STYLE -ErrorAction SilentlyContinue
+        foreach ($cmpSuite in 'free-checkout','native-paid-checkout') {
+            & $cmpTestPhp @cmpIo test/com_copymypage/native-dpcalendar-cleanup-mysql.php @cmpArgs "--suite=$cmpSuite"
+        }
+        $cmpStyles = if ($cmpSource -eq 'dp111') { 'plaintext','html','both' } else { 'html' }
+        foreach ($cmpStyle in $cmpStyles) {
+            $env:CMP_TEST_MAIL_STYLE = $cmpStyle
+            foreach ($cmpSuite in 'free-checkout','native-paid-checkout') {
+                & $cmpTestPhp @cmpIo test/com_copymypage/native-dpcalendar-cleanup-mysql.php @cmpArgs "--suite=$cmpSuite"
+            }
+        }
+        Remove-Item Env:CMP_TEST_MAIL_STYLE -ErrorAction SilentlyContinue
+        if ($cmpSource -ne 'dp111') {
+            & $cmpTestPhp @cmpIo test/com_copymypage/dpcalendar-mail-migration.php `
+                "--driver=$cmpDriver" "--old-root=$($cmpRoots[$cmpSource])" "--target-root=$($cmpRoots.dp111)"
+        }
+    }
+}
+Remove-Item Env:CMP_TEST_JOOMLA_ROOT -ErrorAction SilentlyContinue
+```
+
+- [`native-integration-profile-regression.php`](com_copymypage/native-integration-profile-regression.php) prüft den vollständigen nativen Quellkatalog der 11.1.0-Integration. Gleichwertige Profil-Tupel werden akzeptiert, unterschiedliche Tupel unter fremder Versionszuordnung abgelehnt. `--previous-catalog=<Pfad>` vergleicht zusätzlich alle früheren Profilgruppen mit der verifizierten vorherigen JSON-Datei. Der Test liest ausschließlich Dateien.
+- `compatibility-rejection` verwendet einen tatsächlich unterschiedlichen Hersteller-Quellfingerabdruck für die temporäre Mischprobe. Die Ablehnung unbekannter Quellen, widersprüchlicher DB-Registrierungen und historischer Einstiegspunkte bleibt geprüft.
+- `booking-callback-bootstrap.php --installed-candidate` lädt die installierten CopyMyPage-Klassen; ohne Argument bleiben die Repository-Klassen maßgeblich. Die Fixture bildet die Joomla-/DPCalendar-Registrierungen und das Core-Schema in SQLite nach und unterstützt die typisierten Callback-Ereignisse. Erwartet werden 15 Fälle je Herstellerstand.
+- `CMP_TEST_MAIL_STYLE` aktiviert in den zwei Checkout-Suiten die echte native Rechnung und fünf Ticket-PDFs. Die Fixture prüft Dateiformat, isolierten Pfad, SHA-256 der sechs MIME-Anhänge, Löschung der temporären PDFs sowie Mailformat und bei bezahlten Buchungen den Kalenderanhang. Ohne diese Variable bleiben die ursprünglichen Gruppenmail- und synthetischen Anhangstests verfügbar. Provider und SMTP sind in beiden Fällen simuliert.
+- [`dpcalendar-mail-migration.php`](com_copymypage/dpcalendar-mail-migration.php) führt die unveränderte Hersteller-Update-Methode 11.1.0 mit der alten Manifestversion und sieben synthetischen Mailvorlagen aus. Erwartet werden acht Assertions einschließlich Wiederholung je Treiber und Ausgangsversion. Der Test weist die gezielte Mailmigration nach; die vollständige Joomla-Installation eines Herstellerarchivs bildet eine gesonderte Abnahme.
+
+Jeder Aufruf muss Exitcode 0 und bestandene Assertions melden. Die gemessenen Ergebnisse und Grenzen sind im [Meilenstein dev0.0.32](milestones/dev0.0.32.md) dokumentiert.
 
 ## Routing-Regression für Issue #205
 
