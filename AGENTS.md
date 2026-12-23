@@ -337,14 +337,15 @@ Die folgenden portablen CLI-Versionen liegen unter `C:\Users\User\Documents\Copy
 | Werkzeug | Stand | Pfad |
 | --- | --- | --- |
 | PHP für Joomla-DEV, Testlabor und Pflichtprüfungen nach Abschnitt 9 | 8.4.28 | `C:\wamp\bin\php\php8.4.28\php.exe` |
-| PHP für separate CLI-Kompatibilitätsprüfungen | 8.6.0 | `php-8.6.0-cli\php.exe` |
-| Node.js | 26.14.0 LTS | `node-v26.14.0\node-v26.14.0-win-x64\node.exe` |
-| npm und npx | 11.21.3 | `node-v26.14.0\node-v26.14.0-win-x64\npm.cmd` und `npx.cmd` im selben Ordner |
-| ImageMagick Q16-HDRI | 7.1.2-36 | `imagemagick-7.1.2-36\magick.exe` |
-| GitHub CLI | 2.106.1 | `gh-2.106.1\bin\gh.exe` |
-| Composer | 2.11.3 | `composer-2.11.3\composer.phar` mit dem passenden PHP-CLI aufrufen |
+| PHP (zusätzliche WAMP-Version) | 8.6.1 | `C:\wamp\bin\php\php8.6.1\php.exe` |
+| PHP für separate CLI-Kompatibilitätsprüfungen | 8.6.1 | `php-8.6.1-cli\php.exe` |
+| Node.js | 26.15.1 LTS | `node-v26.15.1\node-v26.15.1-win-x64\node.exe` |
+| npm und npx | 12.2.3 | `node-v26.15.1\node-v26.15.1-win-x64\npm.cmd` und `npx.cmd` im selben Ordner |
+| ImageMagick Q16-HDRI | 7.1.2-38 | `imagemagick-7.1.2-38\magick.exe` |
+| GitHub CLI | 2.108.0 | `gh-2.108.0\bin\gh.exe` |
+| Composer | 2.11.4 | `composer-2.11.4\composer.phar` mit dem passenden PHP-CLI aufrufen |
 | 7-Zip Extra | 26.06 | `7zip-26.06\x64\7za.exe`. Für Funktionen der vollständigen Installation `C:\Program Files\7-Zip\7z.exe` verwenden. |
-| FFmpeg und FFprobe, Win64 GPL shared | Master-Build vom 04.12.2026 | `ffmpeg-master-2026-12-04\ffmpeg-master-latest-win64-gpl-shared\bin\ffmpeg.exe` und `ffprobe.exe` im selben Ordner |
+| FFmpeg und FFprobe, Win64 GPL shared | Master-Build vom 23.12.2026 | `ffmpeg-master-2026-12-23\ffmpeg-master-latest-win64-gpl-shared\bin\ffmpeg.exe` und `ffprobe.exe` im selben Ordner |
 
 Die portablen Werkzeuge über ihren expliziten Pfad starten. Für ImageMagick-Aufrufe mit der vorhandenen Richtlinie `MAGICK_CONFIGURE_PATH` auf Prozessebene auf `C:\Program Files\ImageMagick` setzen. Die PHP-Auswahl von WAMP richtet sich weiterhin nach der jeweiligen Joomla-Installation.
 
