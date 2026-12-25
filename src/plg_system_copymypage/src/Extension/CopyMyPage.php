@@ -164,6 +164,7 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
             'privacy.consent', 'plg_task_requests_task_get', 'rotation.logs', 'session.gc',
             'plg_task_toggle_offline', 'plg_task_toggle_offline_set_online', 'plg_task_toggle_offline_set_offline',
             'update.notification', 'plg_task_dpcalendar_booking_deletions', 'copymypage.release_reservations',
+            'copymypage.event_mailing',
         ];
         $query = $db->createQuery()->select('id')->from($db->quoteName('#__scheduler_tasks'))
             ->where('state = 1')->where('cli_exclusive = 0')

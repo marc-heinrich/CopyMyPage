@@ -11,6 +11,8 @@ namespace Joomla\Plugin\Task\CopyMyPage\Extension;
 
 \defined('_JEXEC') or die;
 
+use Joomla\CMS\Event\Model;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\Component\CopyMyPage\Site\Service\PaymentReconciliationService;
@@ -21,7 +23,14 @@ use Joomla\Component\CopyMyPage\Site\Service\PayPalPaymentServiceProvider;
 use Joomla\Component\Scheduler\Administrator\Event\ExecuteTaskEvent;
 use Joomla\Component\Scheduler\Administrator\Task\Status;
 use Joomla\Component\Scheduler\Administrator\Traits\TaskPluginTrait;
+use Joomla\Component\Scheduler\Administrator\Table\TaskTable;
+use Joomla\Component\Scheduler\Administrator\Task\Task;
+use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
 use Joomla\DI\Container;
+use Joomla\Event\Priority;
+use Joomla\Plugin\Task\CopyMyPage\Mailing\Campaign;
+use Joomla\Plugin\Task\CopyMyPage\Mailing\Templates;
 use Joomla\Event\SubscriberInterface;
 
 /**
@@ -38,6 +47,11 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
      * @since  0.0.19
      */
     private const TASKS_MAP = [
+        Campaign::TYPE => [
+            'langConstPrefix' => 'PLG_TASK_COPYMYPAGE_MAILING',
+            'method'          => 'eventMailing',
+            'form'            => 'eventMailing',
+        ],
         'copymypage.release_reservations' => [
             'langConstPrefix' => 'PLG_TASK_COPYMYPAGE_RESERVATIONS',
             'method'          => 'releaseReservations',
@@ -77,7 +91,8 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
         return [
             'onTaskOptionsList'    => 'advertiseRoutines',
             'onExecuteTask'        => 'standardRoutineHandler',
-            'onContentPrepareForm' => 'enhanceTaskItemForm',
+            'onContentPrepareForm' => ['prepareTaskForm', Priority::BELOW_NORMAL],
+            'onContentBeforeSave'  => 'saveMailing',
         ];
     }
 
@@ -101,6 +116,85 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
             return $report['errors'] > 0 ? Status::KNOCKOUT : Status::OK;
         } catch (\Throwable) {
             $this->logTask('CopyMyPage reservations: {"reason":"cleanup_unavailable"}', 'error');
+            return Status::KNOCKOUT;
+        }
+    }
+
+    public function prepareTaskForm(Model\PrepareFormEvent $event): bool
+    {
+        $form = $event->getForm();
+        if ($form->getName() !== 'com_scheduler.task' || $this->getRoutineId($form, $event->getData()) !== Campaign::TYPE) {
+            return $this->enhanceTaskItemForm($event);
+        }
+
+        if (!$this->enhanceTaskItemForm($event)) {
+            return false;
+        }
+        $data = (array) $event->getData();
+        if (empty($data['id'])) {
+            $form->setFieldAttribute('state', 'default', '0');
+            $form->setValue('state', null, 0);
+        }
+        foreach (Templates::defaults() as $key => $html) {
+            $form->setFieldAttribute($key, 'default', $html, 'params');
+        }
+        foreach (Campaign::NOTIFICATIONS as $name => $value) {
+            $form->setFieldAttribute($name, 'default', '0', 'params.notifications');
+            $form->setFieldAttribute($name, 'disabled', 'true', 'params.notifications');
+            $form->setValue($name, 'params.notifications', $value);
+        }
+
+        return true;
+    }
+
+    public function saveMailing(Model\BeforeSaveEvent $event): void
+    {
+        $item = $event->getItem();
+        if (!$item instanceof TaskTable || $item->type !== Campaign::TYPE) {
+            return;
+        }
+
+        try {
+            $params = json_decode((string) $item->params, true, 512, JSON_THROW_ON_ERROR);
+            $item->params = Campaign::serialize($params);
+            if ($event->getIsNew()) {
+                $item->state = Task::STATE_DISABLED;
+            }
+        } catch (\Throwable $error) {
+            $reason = $error instanceof \InvalidArgumentException ? $error->getMessage() : 'TEMPLATE';
+            $item->setError(Text::_('PLG_TASK_COPYMYPAGE_MAILING_' . $reason));
+            $event->addResult(false);
+        }
+    }
+
+    private function eventMailing(ExecuteTaskEvent $event): int
+    {
+        try {
+            $task = $event->getArgument('subject');
+            $params = (array) $event->getArgument('params');
+            $db = Factory::getContainer()->get(DatabaseInterface::class);
+            $report = Campaign::run($params, new \DateTimeImmutable('now'), $db);
+            if (Campaign::finished($report)
+                && (int) $task->get('state') === Task::STATE_ENABLED && $task->get('locked') !== null
+            ) {
+                // The complete dry run is one pass. An early start or an exception keeps the schedule.
+                $id = $event->getTaskId();
+                $lock = $task->get('locked');
+                $query = $db->createQuery()->update('#__scheduler_tasks')->set('state = 0')
+                    ->where('id = :id')->bind(':id', $id, ParameterType::INTEGER)
+                    ->where('type = ' . $db->quote(Campaign::TYPE))
+                    ->where('locked = :lock')->bind(':lock', $lock);
+                $db->setQuery($query)->execute();
+                if ($db->getAffectedRows() !== 1) {
+                    throw new \RuntimeException('Task lock changed.');
+                }
+            }
+            $this->logTask(Campaign::ID . ' ' . json_encode($report, JSON_THROW_ON_ERROR));
+
+            return Status::OK;
+        } catch (\Throwable) {
+            $this->logTask(Campaign::ID . ' ' . Text::_('PLG_TASK_COPYMYPAGE_MAILING_FAILURE'), 'error');
+
             return Status::KNOCKOUT;
         }
     }

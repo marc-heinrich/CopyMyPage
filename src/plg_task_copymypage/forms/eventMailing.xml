@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+  <fields name="params">
+    <fieldset name="task_params" addfieldprefix="Joomla\Plugin\Task\CopyMyPage\Field">
+      <field name="mode" type="list" default="preview" validate="options" required="true"
+        label="PLG_TASK_COPYMYPAGE_MAILING_MODE" description="PLG_TASK_COPYMYPAGE_MAILING_MODE_DESC">
+        <option value="preview">PLG_TASK_COPYMYPAGE_MAILING_PREVIEW</option>
+        <option value="dry_run">PLG_TASK_COPYMYPAGE_MAILING_RUN</option>
+      </field>
+      <field name="event_ids" type="text" filter="raw" label="PLG_TASK_COPYMYPAGE_MAILING_IDS"
+        description="PLG_TASK_COPYMYPAGE_MAILING_IDS_DESC"/>
+      <field name="main" type="editor" editor="codemirror|none" buttons="false" filter="raw"
+        height="420" rows="24" required="true" label="PLG_TASK_COPYMYPAGE_MAILING_MAIN"
+        description="PLG_TASK_COPYMYPAGE_MAILING_MAIN_DESC"/>
+      <field name="card" type="editor" editor="codemirror|none" buttons="false" filter="raw"
+        height="250" rows="12" required="true" label="PLG_TASK_COPYMYPAGE_MAILING_CARD"
+        description="PLG_TASK_COPYMYPAGE_MAILING_CARD_DESC"/>
+      <field name="dashboard" type="editor" editor="codemirror|none" buttons="false" filter="raw"
+        height="250" rows="12" required="true" label="PLG_TASK_COPYMYPAGE_MAILING_DASHBOARD"
+        description="PLG_TASK_COPYMYPAGE_MAILING_DASHBOARD_DESC"/>
+      <field name="mailing_preview" type="mailingpreview" filter="unset"
+        label="PLG_TASK_COPYMYPAGE_MAILING_PREVIEW" description="PLG_TASK_COPYMYPAGE_MAILING_PREVIEW_DESC"/>
+    </fieldset>
+  </fields>
+</form>
