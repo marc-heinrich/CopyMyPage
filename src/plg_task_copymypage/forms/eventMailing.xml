@@ -6,9 +6,19 @@
         label="PLG_TASK_COPYMYPAGE_MAILING_MODE" description="PLG_TASK_COPYMYPAGE_MAILING_MODE_DESC">
         <option value="preview">PLG_TASK_COPYMYPAGE_MAILING_PREVIEW</option>
         <option value="dry_run">PLG_TASK_COPYMYPAGE_MAILING_RUN</option>
+        <option value="test_preflight">PLG_TASK_COPYMYPAGE_MAILING_TEST_PREFLIGHT</option>
+        <option value="test_send">PLG_TASK_COPYMYPAGE_MAILING_TEST_SEND</option>
       </field>
       <field name="event_ids" type="text" filter="raw" label="PLG_TASK_COPYMYPAGE_MAILING_IDS"
         description="PLG_TASK_COPYMYPAGE_MAILING_IDS_DESC"/>
+      <field name="booking_ids" type="text" filter="raw" showon="mode:test_preflight,test_send"
+        label="PLG_TASK_COPYMYPAGE_MAILING_BOOKING_IDS" description="PLG_TASK_COPYMYPAGE_MAILING_BOOKING_IDS_DESC"/>
+      <field name="test_start" type="text" filter="raw" showon="mode:test_preflight,test_send"
+        label="PLG_TASK_COPYMYPAGE_MAILING_TEST_START" description="PLG_TASK_COPYMYPAGE_MAILING_TEST_WINDOW"/>
+      <field name="test_end" type="text" filter="raw" showon="mode:test_preflight,test_send"
+        label="PLG_TASK_COPYMYPAGE_MAILING_TEST_END" description="PLG_TASK_COPYMYPAGE_MAILING_TEST_WINDOW"/>
+      <field name="test_run_id" type="text" filter="raw" showon="mode:test_send"
+        label="PLG_TASK_COPYMYPAGE_MAILING_RUN_ID" description="PLG_TASK_COPYMYPAGE_MAILING_RUN_ID_DESC"/>
       <field name="main" type="editor" editor="codemirror|none" buttons="false" filter="raw"
         height="420" rows="24" required="true" label="PLG_TASK_COPYMYPAGE_MAILING_MAIN"
         description="PLG_TASK_COPYMYPAGE_MAILING_MAIN_DESC"/>

@@ -146,6 +146,17 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
     }
 
 
+    /** Request-local evidence of the system guard, consumed by the mailing task only. */
+    private static ?object $mailingWebcron = null;
+
+    public static function consumeMailingWebcron(object $app): bool
+    {
+        $matched = self::$mailingWebcron === $app;
+        self::$mailingWebcron = null;
+
+        return $matched;
+    }
+
     public function requireExclusiveWebcron(EventInterface $event): void
     {
         if (!$this->getApplication()->isClient('site')) {
@@ -171,6 +182,9 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
             ->whereNotIn('type', $supported, \Joomla\Database\ParameterType::STRING)->setLimit(1);
         if ($db->setQuery($query)->loadResult() !== null) {
             throw new \RuntimeException('An active task is outside the Joomla Webcron scope.', 503);
+        }
+        if ($event->getName() === 'onAjaxRunSchedulerWebcron') {
+            self::$mailingWebcron = $this->getApplication();
         }
     }
 

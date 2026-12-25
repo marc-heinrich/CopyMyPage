@@ -9,6 +9,8 @@ use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
 use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
+use Joomla\Component\Scheduler\Administrator\Task\Task;
 
 final class Campaign
 {
@@ -35,16 +37,49 @@ final class Campaign
         if ($input === '' && ($params['mode'] ?? '') === 'preview') {
             return [];
         }
+
+        return self::ids($input, 'EVENT_IDS');
+    }
+
+    private static function ids(string $input, string $reason): array
+    {
         if (!preg_match('/^[1-9][0-9]{0,9}(?:\s*,\s*[1-9][0-9]{0,9})*$/D', $input)) {
-            throw new InvalidArgumentException('EVENT_IDS');
+            throw new InvalidArgumentException($reason);
         }
 
         $ids = array_unique(array_map('intval', explode(',', $input)));
         if (count($ids) > 100 || max($ids) > 4294967295) {
-            throw new InvalidArgumentException('EVENT_IDS');
+            throw new InvalidArgumentException($reason);
         }
 
         return array_values($ids);
+    }
+
+    public static function bookingIds(array $params): array
+    {
+        return self::ids(trim($params['booking_ids'] ?? ''), 'BOOKING_IDS');
+    }
+
+    public static function testWindow(array $params, DateTimeImmutable $now): string
+    {
+        $zone = new DateTimeZone(self::ZONE);
+        $dates = [];
+        foreach (['test_start', 'test_end'] as $name) {
+            $value = $params[$name] ?? '';
+            $date = is_string($value) ? DateTimeImmutable::createFromFormat('!Y-m-d H:i', $value, $zone) : false;
+            if (!$date || $date->format('Y-m-d H:i') !== $value) {
+                throw new InvalidArgumentException('TEST_WINDOW');
+            }
+            $dates[] = $date;
+        }
+        if ($dates[0] >= $dates[1]) {
+            throw new InvalidArgumentException('TEST_WINDOW');
+        }
+        if ($now < $dates[0]) {
+            return 'early';
+        }
+
+        return $now < $dates[1] ? 'open' : 'expired';
     }
 
     /** Serialize the exact value written to the Joomla TEXT column, including native options. */
@@ -55,10 +90,18 @@ final class Campaign
         if (strlen($json) > 65535) {
             throw new InvalidArgumentException('SIZE');
         }
-        if (!in_array($params['mode'] ?? null, ['preview', 'dry_run'], true)) {
+        if (!in_array($params['mode'] ?? null, ['preview', 'dry_run', 'test_preflight', 'test_send'], true)) {
             throw new InvalidArgumentException('MODE');
         }
         self::eventIds($params);
+        if (in_array($params['mode'], ['test_preflight', 'test_send'], true)) {
+            self::bookingIds($params);
+            self::testWindow($params, new DateTimeImmutable('now'));
+            if ($params['mode'] === 'test_send' && (!is_string($params['test_run_id'] ?? null)
+                || !preg_match('/^[a-f0-9]{32}$/D', $params['test_run_id']))) {
+                throw new InvalidArgumentException('RUN_ID');
+            }
+        }
         new Templates($params);
 
         return $json;
@@ -69,6 +112,27 @@ final class Campaign
         return ($report['window'] ?? '') === 'expired' || ($report['complete'] ?? false) === true;
     }
 
+    public static function finishTask(DatabaseInterface $db, Task $task, array $report): void
+    {
+        if ($report['mode'] === 'test_preflight' || !self::finished($report)
+            || $task->get('type') !== self::TYPE || (int) $task->get('state') !== Task::STATE_ENABLED
+            || $task->get('locked') === null
+        ) {
+            return;
+        }
+
+        $id = (int) $task->get('id');
+        $lock = $task->get('locked');
+        $query = $db->createQuery()->update('#__scheduler_tasks')->set('state = 0')
+            ->where('id = :id')->bind(':id', $id, ParameterType::INTEGER)
+            ->where('type = ' . $db->quote(self::TYPE))
+            ->where('locked = :lock')->bind(':lock', $lock);
+        $db->setQuery($query)->execute();
+        if ($db->getAffectedRows() !== 1) {
+            throw new \RuntimeException('Task lock changed.');
+        }
+    }
+
     public static function run(array $params, DateTimeImmutable $now, DatabaseInterface $db): array
     {
         self::serialize($params);
@@ -77,6 +141,10 @@ final class Campaign
             $previews = $templates->previews();
 
             return ['mode' => 'preview', 'previews' => count($previews)];
+        }
+
+        if (in_array($params['mode'], ['test_preflight', 'test_send'], true)) {
+            return (new TestRun($db))->preflight($params, $now);
         }
 
         $window = self::window($now);

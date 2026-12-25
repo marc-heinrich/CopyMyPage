@@ -31,6 +31,10 @@ use Joomla\DI\Container;
 use Joomla\Event\Priority;
 use Joomla\Plugin\Task\CopyMyPage\Mailing\Campaign;
 use Joomla\Plugin\Task\CopyMyPage\Mailing\Templates;
+use Joomla\Plugin\Task\CopyMyPage\Mailing\TestApproval;
+use Joomla\Plugin\Task\CopyMyPage\Mailing\TestMailer;
+use Joomla\Plugin\Task\CopyMyPage\Mailing\TestRun;
+use Joomla\CMS\Mail\MailerFactoryInterface;
 use Joomla\Event\SubscriberInterface;
 
 /**
@@ -173,25 +177,38 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
             $task = $event->getArgument('subject');
             $params = (array) $event->getArgument('params');
             $db = Factory::getContainer()->get(DatabaseInterface::class);
-            $report = Campaign::run($params, new \DateTimeImmutable('now'), $db);
-            if (Campaign::finished($report)
-                && (int) $task->get('state') === Task::STATE_ENABLED && $task->get('locked') !== null
-            ) {
-                // The complete dry run is one pass. An early start or an exception keeps the schedule.
+            $app = $this->getApplication();
+            if (($params['mode'] ?? '') === 'test_send' && TestApproval::webcron($app)) {
                 $id = $event->getTaskId();
                 $lock = $task->get('locked');
-                $query = $db->createQuery()->update('#__scheduler_tasks')->set('state = 0')
+                $query = $db->createQuery()->select('params')->from('#__scheduler_tasks')
                     ->where('id = :id')->bind(':id', $id, ParameterType::INTEGER)
                     ->where('type = ' . $db->quote(Campaign::TYPE))
-                    ->where('locked = :lock')->bind(':lock', $lock);
-                $db->setQuery($query)->execute();
-                if ($db->getAffectedRows() !== 1) {
-                    throw new \RuntimeException('Task lock changed.');
+                    ->where('locked = :lock')->bind(':lock', $lock)
+                    ->where('state = 1 AND cli_exclusive = 0 AND next_execution <= UTC_TIMESTAMP()');
+                $stored = $db->setQuery($query)->loadResult();
+                if (!$lock || !is_string($stored) || $stored !== Campaign::serialize($params)
+                    || json_decode($stored, true)['notifications'] !== Campaign::NOTIFICATIONS
+                ) {
+                    throw new \RuntimeException('Test task changed.');
                 }
+                $address = TestApproval::address($app, $id, $params);
+                if (!$app->get('mailonline') || $app->get('mailer') !== 'smtp') {
+                    $address = null;
+                }
+                $report = (new TestRun($db))->execute(
+                    $params, $id, $address, new TestMailer(Factory::getContainer()->get(MailerFactoryInterface::class)),
+                    static fn(): \DateTimeImmutable => new \DateTimeImmutable('now'),
+                    static fn(\Joomla\CMS\Mail\Mail $mail): bool => $mail->Send()
+                );
+            } else {
+                $report = Campaign::run($params, new \DateTimeImmutable('now'), $db);
             }
-            $this->logTask(Campaign::ID . ' ' . json_encode($report, JSON_THROW_ON_ERROR));
+            Campaign::finishTask($db, $task, $report);
+            $blocked = in_array($report['handoff'] ?? '', ['reserved', 'approval_missing', 'selection_rejected'], true);
+            $this->logTask(Campaign::ID . ' ' . json_encode($report, JSON_THROW_ON_ERROR), $blocked ? 'error' : 'info');
 
-            return Status::OK;
+            return $blocked ? Status::KNOCKOUT : Status::OK;
         } catch (\Throwable) {
             $this->logTask(Campaign::ID . ' ' . Text::_('PLG_TASK_COPYMYPAGE_MAILING_FAILURE'), 'error');
 

@@ -29,12 +29,9 @@ final class Templates
         'opening' => 'jpeg', 'carnival' => 'jpeg', 'share' => 'png',
     ];
 
-    private const PHOTOS = [
-        'Eröffnungssitzung' => ['opening', 'Glitzerhut'],
-        'Karneval Alt & Jung' => ['carnival', 'Perücken'],
-    ];
-
     private array $images = [];
+    private array $parts = [];
+    private bool $embedded = false;
 
     public static function defaults(): array
     {
@@ -85,7 +82,7 @@ final class Templates
         return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
-    private function image(string $name): string
+    private function asset(string $name): array
     {
         if (!isset($this->images[$name])) {
             $type = self::IMAGES[$name];
@@ -94,15 +91,27 @@ final class Templates
             if ($bytes === false || $bytes === '') {
                 throw new RuntimeException('IMAGE');
             }
-            $this->images[$name] = 'data:image/' . $type . ';base64,' . base64_encode($bytes);
+            $this->images[$name] = ['bytes' => $bytes, 'type' => $type];
         }
 
         return $this->images[$name];
     }
 
-    /** @param list<array{title:string, start:DateTimeImmutable, allDay:bool, account:bool}> $events */
-    public function render(string $firstName, array $events): ?array
+    private function resource(array $image): string
     {
+        if (!$this->embedded) {
+            return 'data:image/' . $image['type'] . ';base64,' . base64_encode($image['bytes']);
+        }
+        $cid = hash('sha256', $image['bytes']) . '@fcv.invalid';
+        $this->parts[$cid] = ['bytes' => $image['bytes'], 'type' => $image['type']];
+
+        return 'cid:' . $cid;
+    }
+
+    public function render(string $firstName, array $events, bool $embedded = false): ?array
+    {
+        $this->parts = [];
+        $this->embedded = $embedded;
         if (!$events) {
             return null;
         }
@@ -120,7 +129,7 @@ final class Templates
                 $accountEvents[] = $title . ' am ' . $date . ' (' . $time . ')';
             }
 
-            $photo = self::PHOTOS[$title] ?? null;
+            $photo = $event['photo'] ?? null;
             $card = $this->templates['card'];
             if ($photo === null) {
                 $card = preg_replace('/\{\{#photo\}\}.*?\{\{\/photo\}\}/s', '', $card);
@@ -128,8 +137,8 @@ final class Templates
             }
             $cards[] = strtr($card, [
                 '{{#photo}}' => '', '{{/photo}}' => '',
-                '{{eventPhoto}}' => $photo ? $this->image($photo[0]) : '',
-                '{{eventPhotoAlt}}' => $photo[1] ?? '',
+                '{{eventPhoto}}' => $photo ? $this->resource($photo) : '',
+                '{{eventPhotoAlt}}' => self::escape($photo['alt'] ?? ''),
                 '{{lastBorder}}' => count($cards) + 1 === count($events) ? 'border-bottom:1px solid #d5dde8;' : '',
                 '{{title}}' => self::escape($title),
                 '{{startDate}}' => $date,
@@ -141,15 +150,15 @@ final class Templates
         if ($accountEvents) {
             $dashboard = strtr($this->templates['dashboard'], [
                 '{{accountEvents}}' => self::escape(implode(' und ', $accountEvents)),
-                '{{share}}' => $this->image('share'),
+                '{{share}}' => $this->resource($this->asset('share')),
             ]);
         }
         $html = strtr($this->templates['main'], [
             '{{greeting}}' => self::escape($greeting),
             '{{eventsHeading}}' => count($events) === 1 ? 'Deine kommende Veranstaltung' : 'Deine kommenden Veranstaltungen',
-            '{{fireworkLeft}}' => $this->image('fireworkLeft'),
-            '{{fireworkRight}}' => $this->image('fireworkRight'),
-            '{{crest}}' => $this->image('crest'),
+            '{{fireworkLeft}}' => $this->resource($this->asset('fireworkLeft')),
+            '{{fireworkRight}}' => $this->resource($this->asset('fireworkRight')),
+            '{{crest}}' => $this->resource($this->asset('crest')),
             '{{#events}}{{{eventCard}}}{{/events}}' => implode("\n", $cards),
             '{{#dashboard}}{{{dashboardHint}}}{{/dashboard}}' => $dashboard,
         ]);
@@ -158,6 +167,7 @@ final class Templates
             'subject' => $firstName === '' ? 'Frohes neues Jahr!' : 'Frohes neues Jahr, ' . $firstName . '!',
             'html' => $html,
             'text' => $this->plainText($html),
+            'parts' => $this->parts,
         ];
     }
 
@@ -193,6 +203,10 @@ final class Templates
             ['title' => 'Karneval Alt & Jung', 'start' => new DateTimeImmutable('2027-01-31 14:00', $zone),
                 'account' => false, 'allDay' => false],
         ];
+        foreach (['opening' => 'Glitzerhut', 'carnival' => 'Perücken'] as $name => $alt) {
+            $index = $name === 'opening' ? 0 : 1;
+            $events[$index]['photo'] = $this->asset($name) + ['alt' => $alt];
+        }
         $guest = $this->render('Anna', $events);
         $events[0]['account'] = $events[1]['account'] = true;
 
