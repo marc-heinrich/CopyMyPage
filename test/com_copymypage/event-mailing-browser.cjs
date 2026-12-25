@@ -60,8 +60,10 @@ async function run() {
         await call('Network.enable');
         await call('Network.setBlockedURLs', { urls: ['http://*', 'https://*'] });
         await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
-        for (const variant of ['guest', 'account']) {
-            const file = path.join(root, 'FCV-2027-' + variant + '.html');
+        const variants = ['guest', 'account'];
+        if (process.argv.includes('--editor')) variants.push('test');
+        for (const variant of variants) {
+            const file = variant === 'test' ? path.join(tmp, 'cmp207-cards.html') : path.join(root, 'FCV-2027-' + variant + '.html');
             const url = pathToFileURL(file).href;
             await call('Page.navigate', { url });
             for (let i = 0; i < 100; i++) {
@@ -88,8 +90,15 @@ async function run() {
                     assert.equal(state.tip, variant === 'account');
                     assert.equal(state.cards, 2);
                     assert.ok(state.visible);
-                    for (const text of ['Hallo Anna,', '2027', 'Eröffnungssitzung', '23. Januar 2027', '19:30 Uhr',
-                        'Karneval Alt & Jung', '31. Januar 2027', '14:00 Uhr', 'Helau!']) assert.ok(state.text.includes(text));
+                    const requiredText = variant === 'test'
+                        ? ['Hallo Test,', '2027', 'Aktueller Titel', '23. Januar 2027', '20:45 Uhr',
+                            'Gleicher Titel', '31. Januar 2027', '14:00 Uhr', 'Helau!']
+                        : ['Hallo Anna,', '2027', 'Eröffnungssitzung', '23. Januar 2027', '19:30 Uhr',
+                            'Karneval Alt & Jung', '31. Januar 2027', '14:00 Uhr', 'Helau!'];
+                    for (const text of requiredText) assert.ok(state.text.includes(text));
+                    if (variant === 'test') {
+                        assert.ok(await evaluate('[...document.querySelectorAll(".event-photo img")].every(i => i.width * 2 === i.height * 3)'));
+                    }
                     console.log('PASS', variant, width, hidden ? 'images hidden' : 'images visible', state.mail);
                 }
             }

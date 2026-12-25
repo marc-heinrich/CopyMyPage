@@ -19,7 +19,7 @@ $cmpPreviews = (Resolve-Path '_local/dev0.0.33/neujahrsmailing-2027').Path
 & $cmpTestPhp @cmpOptions test/com_copymypage/event-mailing.php --roundtrip
 ```
 
-Der erste Aufruf läuft eigenständig. Die letzten drei bilden einen zusammenhängenden Test. Der Browser liest die lokal erzeugten Dateien FCV-2027-guest.html und FCV-2027-account.html und nutzt ein temporäres Edge-Profil. Der Editor-Test verwendet die drei von Joomla erzeugten Felder und die lokalen CodeMirror-Module. Nach erfolgreicher Prüfung die beiden selbst erzeugten Dateien cmp207-editors.html und cmp207-edited.json im isolierten CLI-Tempverzeichnis entfernen. Bei jedem Aufruf wird Exitcode 0 erwartet. Der PHP-Lauf endet mit „PASS all checks“. Die Browserprüfung meldet zwölf Layoutfälle und die drei bearbeiteten Editoren.
+Der erste Aufruf läuft eigenständig. Die letzten drei bilden einen zusammenhängenden Test. Der Browser liest die lokal erzeugten Dateien FCV-2027-guest.html und FCV-2027-account.html und nutzt ein temporäres Edge-Profil. Der Editor-Test verwendet die drei von Joomla erzeugten Felder und die lokalen CodeMirror-Module. Nach erfolgreicher Prüfung die selbst erzeugten Dateien cmp207-editors.html, cmp207-edited.json und cmp207-cards.html im isolierten CLI-Tempverzeichnis entfernen. Bei jedem Aufruf wird Exitcode 0 erwartet. Der PHP-Lauf endet mit „PASS all checks“. Die Browserprüfung meldet 18 Layoutfälle mit Phase 2 und die drei bearbeiteten Editoren.
 
 ## Ergebnis am 25.12.2026
 
@@ -33,3 +33,16 @@ Der erste Aufruf läuft eigenständig. Die letzten drei bilden einen zusammenhä
 - Nach dem abschließenden Lauf waren keine temporären Tabellen oder aktiven Aufgaben in TEST vorhanden.
 
 Die Abnahme umfasst die simulierte Zustelllogik, die lokale Prüfung von Zahlungsmerkmalen und die native Scheduler-Integration im isolierten CLI-Bootstrap. Für eine spätere Versandfreigabe sind die Datenquellen für Einwilligungen, Abmeldungen und Testkäufe, die operative Versandsteuerung und die Abnahme in den vorgesehenen Mailclients separat zu prüfen.
+
+## Phase 2 · Testversand mit DPCalendar-Bildern
+
+**Testumgebung 25.12.2026** · Joomla 6.2.2, DPCalendar 11.1.0, PHP 8.4.28 mit GD, MySQL 9.7.4, Edge 159.0.4402.78 und Node.js 26.15.1. Der PHP-Lauf verwendet den installierten CopyMyPage-Stand aus DEV. Im isolierten lokalen TEST wurde die leere Tabelle `cmp_copymypage_mailing_test_runs` mit InnoDB und Primärschlüssel `run_id` angelegt. Die Regression verwendet eine eigene, temporär präfixierte Tabelle und entfernt sie nach dem Lauf. Der bestehende TEST-Datensatz wurde ausschließlich über anonyme Zählwerte geprüft.
+
+Die Befehle oben decken beide Phasen ab. Der Editorlauf erzeugt zusätzlich `cmp207-cards.html` aus der simulierten MIME-Nachricht. Für die Browserprüfung werden die CID-Verweise darin durch die zugehörigen Bilddaten ersetzt. Die erzeugten, farbigen Testbilder werden aus dem isolierten TEST-Medienverzeichnis gelesen und danach entfernt.
+
+- **PHP und Joomla** · 1.055 Prüfungen im Einzellauf, 1.057 mit Editor-Export und 1.058 beim Rücklesen der bearbeiteten Quellen, jeweils Exitcode 0. Die Konfiguration für den Testversand belegte 10.569 Bytes und nach dem Editor-Rundlauf 10.633 Bytes. Die Prüfung umfasst die 65.535-Byte-Grenze, die vier Benachrichtigungswerte und die deaktivierte Neuanlage.
+- **Auswahl** · Sechs ausgewählte fiktive Buchungen eines Käufers ergaben zwei Karten und eine geplante Testmail. Der ungebuchte Termin blieb außen vor. Gleichnamige Termine, spätere Änderungen an Titel, Beginn und Bild, Mehrfachtickets, abgesagte und vergangene Termine, Ganztag, Gast, Konto und Checkout-Registrierung bestanden. Neun widersprüchliche Sandboxbelege wurden ausgeschlossen.
+- **Bildauswahl** · Lokale Pfade, Joomla-Medienfragmente, Bildpriorität, beschädigte Dateien, fremde URLs und bereinigte Alternativtexte bestanden. Die neuen Bildkopien sind 120 × 80 Pixel groß. Zwei Karten mit derselben Ressource verwenden nur einen Bildteil.
+- **Transport** · Ein frisch erzeugter Joomla-Mailer stellte die Nachricht mit HTML, Klartext, fünf CID-Bildteilen, Betreffpräfix und genau einem Empfänger zusammen. Die PHPMailer-SMTP-Schnittstelle war vollständig simuliert. Ein konkurrierender Lauf und ein Wiederanlauf führten zu keiner zweiten Übergabe. Ein unklarer Rückgabewert hielt die Reservierung gesperrt. Der Test eines konkurrierenden Inserts nutzte zwei getrennte MySQL-Verbindungen. Die Deaktivierung nach Abschluss und Ablauf wurde mit realen Joomla-Tasksperren und synthetischen Ergebnissen geprüft.
+- **Browser** · 18 Layoutfälle sowie drei CodeMirror-Felder bestanden. Die Prüfung kombinierte drei Varianten mit 320, 390 und 1.024 Pixeln, jeweils mit und ohne Bilder.
+- **Grenzen** · Der positive Transportpfad wurde mit kontrollierter Uhr, synthetischer Freigabe und simuliertem SMTP geprüft. Der Joomla-CLI-Aufruf testete die manuelle Sperre. Der echte Webcron auf Hetzner, der reale SMTP-Server und der Posteingang bleiben Gegenstand einer separaten Abnahme.

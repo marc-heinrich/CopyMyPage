@@ -28,6 +28,11 @@ use Joomla\Plugin\Editors\Codemirror\Provider\CodeMirrorProvider;
 use Joomla\Plugin\Task\CopyMyPage\Mailing\Campaign;
 use Joomla\Plugin\Task\CopyMyPage\Mailing\Recipients;
 use Joomla\Plugin\Task\CopyMyPage\Mailing\Templates;
+use Joomla\Plugin\Task\CopyMyPage\Mailing\EventImages;
+use Joomla\Plugin\Task\CopyMyPage\Mailing\TestApproval;
+use Joomla\Plugin\Task\CopyMyPage\Mailing\TestMailer;
+use Joomla\Plugin\Task\CopyMyPage\Mailing\TestRun;
+use Joomla\CMS\Mail\MailerFactory;
 use Joomla\Registry\Registry;
 
 function check(bool $ok, string $message): void
@@ -74,11 +79,30 @@ foreach ([
     $loader->addPsr4($ns, $path);
 }
 
+final class SimulatedSmtp207 extends PHPMailer\PHPMailer\SMTP
+{
+    public array $recipients = [];
+    public array $messages = [];
+    public bool $uncertain = false;
+
+    public function connect($host, $port = null, $timeout = 30, $options = [])
+    {
+        throw new RuntimeException('Unexpected network request');
+    }
+
+    public function connected() { return true; }
+    public function mail($from) { return true; }
+    public function recipient($address, $dsn = '') { $this->recipients[] = $address; return true; }
+    public function data($msg_data) { $this->messages[] = $msg_data; return !$this->uncertain; }
+    public function quit($close_on_error = true) { return true; }
+    public function close() {}
+}
+
 final class FixtureDb extends MysqliDriver
 {
     public function setQuery($query, $offset = 0, $limit = 0)
     {
-        preg_match_all('/\b(?:FROM|JOIN|UPDATE|INTO|TABLE(?: IF EXISTS)?)\s+([#A-Za-z0-9_.]+)/i',
+        preg_match_all('/\b(?:FROM|JOIN|UPDATE|INTO|TABLE(?: IF (?:NOT )?EXISTS)?)\s+([#A-Za-z0-9_.]+)/i',
             str_replace(chr(96), '', preg_replace("/'([^'\\\\]++|\\\\.)*+'/", "''", (string) $query)), $matches);
         foreach ($matches[1] as $table) {
             check(str_starts_with($table, '#__') || str_starts_with($table, $this->getPrefix())
@@ -106,6 +130,8 @@ $tables = [];
 $testForm = JPATH_PLUGINS . '/task/copymypage/forms/eventMailing.xml';
 $sourceForm = $dev . '/plugins/task/copymypage/forms/eventMailing.xml';
 $createdForm = false;
+$mediaDir = null;
+$mediaFiles = [];
 try {
     if (!is_file($testForm)) {
         check(path207(dirname($testForm)) === 'c:/wamp/www/joomla6_test/plugins/task/copymypage/forms', 'Form directory');
@@ -398,9 +424,16 @@ try {
         }
         $order = ['status' => 'COMPLETED', 'intent' => 'CAPTURE',
             'purchase_units' => [['invoice_number' => $uid, 'payments' => ['captures' => [$capture]]]]];
+        if ($payment === 'sandbox_valid') {
+            $capture['links'][0]['href'] = 'https://api-m.sandbox.paypal.com/v2/payments/captures/cap' . $id;
+            $capture['seller_receivable_breakdown'] = ['gross_amount' => $capture['amount']];
+            $order['id'] = 'order' . $id;
+            $order['purchase_units'][0] = ['invoice_number' => (string) (910000 + $id),
+                'description' => '[' . $id . '] Fixture', 'payments' => ['captures' => [$capture]]];
+        }
         $raw = $payment === 'transaction_only' ? '' : json_encode($order, JSON_THROW_ON_ERROR);
         $state = match ($payment) { 'pending' => 3, 'cancelled' => 6, 'refund' => 7, default => 1 };
-        $provider = $payment === 'sandbox' ? 'paypal-2' : 'paypal-1';
+        $provider = in_array($payment, ['sandbox', 'sandbox_valid'], true) ? 'paypal-2' : 'paypal-1';
         $db->setQuery('INSERT INTO #__dpcalendar_bookings (id,uid,email,first_name,name,user_id,state,price,currency,'
             . 'payment_provider,transaction_id,txn_type,txn_currency,gross_amount,raw_data) VALUES ('
             . implode(',', [$id, $db->quote($uid), $db->quote($address . '@example.invalid'), $db->quote($name),
@@ -533,6 +566,314 @@ try {
     $paged = $selection->collect($ids, $now);
     check($paged['counts']['eligible'] === 85 && count($paged['buyers']['guest@example.invalid']['events']) === 2, 'Pagination');
     echo "PASS pagination\n";
+    $sql = file_get_contents($dev . '/plugins/task/copymypage/src/Mailing/sql/test-runs.mysql.sql');
+    check(str_contains($sql, 'CREATE TABLE IF NOT EXISTS ' . chr(96) . '#__copymypage_mailing_test_runs' . chr(96)), 'Migration');
+    $db->setQuery($sql)->execute();
+    $tables[] = 'copymypage_mailing_test_runs';
+    $db->setQuery($sql)->execute();
+    $countRuns = static fn(): int => (int) $db->setQuery('SELECT COUNT(*) FROM #__copymypage_mailing_test_runs')->loadResult();
+    check($countRuns() === 0, 'Initial test ledger');
+    $mediaDir = JPATH_ROOT . '/images/' . $prefix;
+    check(path207(dirname($mediaDir)) === 'c:/wamp/www/joomla6_test/images' && mkdir($mediaDir), 'Isolated image path');
+    $media = 'images/' . $prefix . '/';
+    foreach (['red' => [240, 20, 20], 'blue' => [20, 20, 240], 'green' => [20, 240, 20]] as $color => $rgb) {
+        $image = imagecreatetruecolor(300, 300);
+        imagefill($image, 0, 0, imagecolorallocate($image, ...$rgb));
+        $mediaFiles[] = $mediaDir . '/' . $color . '.png';
+        check(imagepng($image, $mediaDir . '/' . $color . '.png'), 'Fixture image');
+    }
+    $mediaFiles[] = $mediaDir . '/broken.jpg';
+    file_put_contents($mediaDir . '/broken.jpg', 'invalid image');
+    $images = new EventImages();
+    $red = $media . 'red.png#joomlaImage://local-images/' . $prefix . '/red.png?width=300&height=300';
+    $blue = $media . 'blue.png';
+    $green = $media . 'green.png';
+    $bad = $media . 'broken.jpg';
+    $intro = $images->resolve((object) ['image_intro' => $red, 'image_full' => $blue], 'Fallback');
+    check($intro['source'] === 'intro' && $intro['alt'] === 'Fallback', 'Joomla fragment and priority');
+    check($images->resolve(['image_intro' => Joomla\CMS\Uri\Uri::root() . $blue], 'Local')['source'] === 'intro', 'Local absolute URL');
+    foreach (['https://example.invalid/' . $blue, '//example.invalid/' . $blue, 'images/../configuration.php',
+        'images/%2e%2e/' . $blue, 'data:image/png;base64,abc', 'php://filter', 'C:/image.jpg', $bad] as $path) {
+        check($images->resolve(['image_intro' => $path], 'Rejected') === null, 'Unsafe image');
+    }
+    $full = $images->resolve(json_encode(['image_intro' => $bad, 'image_full' => $blue]), 'Fallback');
+    check($full['source'] === 'full' && $full['bytes'] !== $intro['bytes'], 'Full fallback');
+    check(getimagesizefromstring($full['bytes'])[0] === 120 && getimagesizefromstring($full['bytes'])[1] === 80, 'Thumbnail');
+    echo "PASS media paths and priority\n";
+
+    $setEvent = static function (int $id, string $title, string $start, array $images) use ($db): void {
+        $db->setQuery('UPDATE #__dpcalendar_events SET title=' . $db->quote($title)
+            . ', start_date=' . $db->quote($start) . ', images=' . $db->quote(json_encode($images, JSON_THROW_ON_ERROR))
+            . ', capacity=1 WHERE id=' . $id)->execute();
+    };
+    $setEvent(4, 'Past', '2026-12-24 18:30:00', []);
+    $setEvent(1, 'Gleicher Titel', '2027-01-23 18:30:00', ['image_intro' => $red, 'image_intro_alt' => 'Rot "A" & B']);
+    $setEvent(2, 'Gleicher Titel', '2027-01-31 13:00:00', ['image_intro' => $bad, 'image_full' => $blue, 'image_full_alt' => 'Blau']);
+    $seed(110, 'sandbox', 2, 'Test', 0, 'guest', 'sandbox_valid');
+    $seed(111, 'sandbox', 1, 'Test', 0, 'guest', 'sandbox_valid');
+    $seed(112, 'sandbox', 1, 'Test', 0, 'guest', 'sandbox_valid');
+    $seed(113, 'sandbox', 3, 'Test', 0, 'guest', 'sandbox_valid');
+    $seed(114, 'sandbox', 4, 'Test', 0, 'guest', 'sandbox_valid');
+    $seed(115, 'other', 1, 'Max', 0, 'guest', 'sandbox_valid');
+    $seed(116, 'mixed', 1, 'Max', 12, 'authenticated', 'sandbox_valid');
+    $seed(117, 'mixed', 2, 'Max', 0, 'guest', 'sandbox_valid');
+    $seed(118, 'registration', 2, 'Alex', 13, 'checkout-registration', 'sandbox_valid');
+    $seed(119, 'sandbox', 6, 'Test', 0, 'guest', 'sandbox_valid');
+    $seed(120, 'sandbox', 1, 'Test', 0, 'guest', 'sandbox_valid', 6);
+    $db->setQuery("INSERT INTO #__dpcalendar_tickets (booking_id,event_id,uid,user_id,price,state)
+        VALUES (111,1,'extra',0,12,1)")->execute();
+
+    $test = array_replace($dry, ['mode' => 'test_send', 'booking_ids' => '110, 111, 112, 113, 114, 120',
+        'event_ids' => '1,2,3,4,6,8', 'test_start' => '2026-12-25 16:00', 'test_end' => '2026-12-25 17:00',
+        'test_run_id' => str_repeat('a', 32)]);
+    $time = new DateTimeImmutable('2026-12-25 15:05:00 UTC');
+    $clock = static fn() => $time;
+    $runner = new TestRun($db);
+    $preflight = $runner->preflight($test, $time);
+    check($preflight['planned'] === 1 && $preflight['bookings'] === 6 && $preflight['cards'] === 2
+        && $preflight['intro'] === 1 && $preflight['full'] === 1 && $preflight['invalid_ticket_or_event'] === 3,
+        'Test preflight ' . json_encode($preflight));
+    check($countRuns() === 0, 'Preflight writes no reservation');
+    $testBuyer = $selection->testSelection([1, 2, 8], [110, 111, 112], $time)['buyers']['sandbox@example.invalid'];
+    check(array_column($testBuyer['events'], 'id') === [1, 2], 'Distinct event IDs');
+    $cards = $templates->render($testBuyer['firstName'], $testBuyer['events'], true);
+    check(substr_count($cards['html'], 'Gleicher Titel') === 2 && str_contains($cards['html'], 'Rot &quot;A&quot; &amp; B')
+        && !str_contains($cards['html'], 'Ein Tipp von uns'), 'Titles and alt escaping');
+    check(strpos($cards['text'], '23. Januar') < strpos($cards['text'], '31. Januar')
+        && str_contains($cards['text'], '19:30 Uhr') && str_contains($cards['text'], '14:00 Uhr'), 'Time and order');
+    $matches = [];
+    preg_match_all('~<tr class="event-card">.*?src="cid:([^"]+)".*?</tr>~s', $cards['html'], $matches);
+    check(count($matches[1]) === 2 && $cards['parts'][$matches[1][0]]['bytes'] === $intro['bytes']
+        && $cards['parts'][$matches[1][1]]['bytes'] === $full['bytes'], 'Correct image per event');
+    $mixed = $selection->testSelection([1, 2], [116, 117], $time)['buyers']['mixed@example.invalid'];
+    check(array_column($mixed['events'], 'account') === [true, false], 'Mixed account eligibility');
+    $reg = $selection->testSelection([2], [118], $time)['buyers']['registration@example.invalid'];
+    check($reg['events'][0]['account'], 'Checkout registration');
+    $day = $selection->testSelection([6], [119], $time)['buyers']['sandbox@example.invalid'];
+    check(str_contains($templates->render('Test', $day['events'])['text'], 'Ganztägig'), 'All-day event');
+    foreach (['1', '16', '17', '18', '19', '20', '21', '22', '110, 115', '110, 1', '999', '113', '114', '120'] as $idsRejected) {
+        check($runner->preflight(array_replace($test, ['booking_ids' => $idsRejected]), $time)['planned'] === 0,
+            'Rejected selection ' . $idsRejected);
+    }
+    $setEvent(1, 'Eröffnungssitzung', '2027-01-23 18:30:00', ['image_intro' => 'https://example.invalid/image.jpg']);
+    $without = $selection->testSelection([1], [111], $time)['buyers']['sandbox@example.invalid'];
+    $textOnly = $templates->render('Test', $without['events'], true);
+    check(!str_contains($textOnly['html'], 'class="event-photo"') && count($textOnly['parts']) === 3, 'No sample substitution');
+    $setEvent(1, 'Gleicher Titel', '2027-01-23 18:30:00', ['image_intro' => $blue]);
+    $shared = $selection->testSelection([1, 2], [110, 111], $time)['buyers']['sandbox@example.invalid'];
+    $duplicate = $templates->render('Test', $shared['events'], true);
+    check(count($duplicate['parts']) === 4 && substr_count($duplicate['html'], 'cid:' . hash('sha256', $full['bytes'])) === 2, 'Image deduplication');
+    echo "PASS selected sandbox purchases, images, dates and dashboard\n";
+    $proofRow = $db->setQuery('SELECT raw_data FROM #__dpcalendar_bookings WHERE id=110')->loadResult();
+    $proof = json_decode($proofRow, true, 512, JSON_THROW_ON_ERROR);
+    $brokenProofs = [];
+    foreach (['status', 'invoice', 'capture', 'currency', 'gross', 'refund', 'environment', 'order', 'description'] as $fault) {
+        $copy = $proof;
+        $unit = &$copy['purchase_units'][0];
+        $capture = &$unit['payments']['captures'][0];
+        match ($fault) {
+            'status' => $copy['status'] = 'APPROVED',
+            'invoice' => $capture['invoice_id'] = 'invalid',
+            'capture' => $capture['id'] = 'other',
+            'currency' => $capture['amount']['currency_code'] = 'USD',
+            'gross' => $capture['seller_receivable_breakdown']['gross_amount']['value'] = '13.00',
+            'refund' => $unit['payments']['refunds'] = [['status' => 'COMPLETED']],
+            'environment' => $capture['links'][] = ['href' => 'https://api-m.paypal.com/v2/payments/captures/cap110'],
+            'order' => $copy['id'] = '',
+            'description' => $unit['description'] = '[111] Fixture',
+        };
+        unset($capture, $unit);
+        $brokenProofs[$fault] = json_encode($copy, JSON_THROW_ON_ERROR);
+    }
+    foreach ($brokenProofs as $fault => $raw) {
+        $db->setQuery('UPDATE #__dpcalendar_bookings SET raw_data=' . $db->quote($raw) . ' WHERE id=110')->execute();
+        check($runner->preflight($test, $time)['planned'] === 0, 'Contradictory sandbox proof ' . $fault);
+    }
+    $db->setQuery('UPDATE #__dpcalendar_bookings SET raw_data=' . $db->quote($proofRow) . ' WHERE id=110')->execute();
+    $route = ['option' => 'com_ajax', 'plugin' => 'RunSchedulerWebcron', 'group' => 'system', 'format' => 'json'];
+    $server = ['HTTP_HOST' => 'test.copymypage.de', 'SERVER_NAME' => 'test.copymypage.de',
+        'REQUEST_METHOD' => 'POST', 'HTTPS' => 'on', 'SCRIPT_NAME' => '/index.php'];
+    $post = ['hash' => 'SyntheticKey207'];
+    check(TestApproval::requestMatches($server, $route, $post, $post['hash']), 'Webcron request');
+    foreach ([['HTTP_HOST' => 'other.invalid'], ['SERVER_NAME' => 'localhost'], ['HTTPS' => 'off'],
+        ['REQUEST_METHOD' => 'GET'], ['SCRIPT_NAME' => '/administrator/index.php']] as $invalid) {
+        check(!TestApproval::requestMatches(array_replace($server, $invalid), $route, $post, $post['hash']), 'Wrong context');
+    }
+    check(!TestApproval::requestMatches($server, $route + ['id' => 1], $post, $post['hash'])
+        && !TestApproval::requestMatches($server, $route, $post + ['id' => 0], $post['hash'])
+        && !TestApproval::requestMatches($server, $route, $post, 'WrongKey')
+        && !TestApproval::webcron($app), 'No direct webcron or CLI');
+    $address = 'mailbox@example.invalid';
+    $private = ['site' => 'test.copymypage.de', 'root' => $root, 'task_id' => $data['id'],
+        'run_id' => $test['test_run_id'], 'recipient' => $address];
+    $private['signature'] = hash_hmac('sha256', json_encode([...array_values($private), Campaign::serialize($test)],
+        JSON_THROW_ON_ERROR), 'fixture207');
+    check(TestApproval::verify($private, $root, 'fixture207', $data['id'], $test) === $address, 'Test approval');
+    check(TestApproval::verify($private, $dev, 'fixture207', $data['id'], $test) === null
+        && TestApproval::verify($private, $root, 'other', $data['id'], $test) === null
+        && TestApproval::verify($private, $root, 'fixture207', $data['id'] + 1, $test) === null
+        && TestApproval::verify($private, $root, 'fixture207', $data['id'], array_replace($test, ['booking_ids' => '110'])) === null,
+        'Approval bound to site, installation, task and parameters');
+    foreach (['bad', 'two@example.invalid,other@example.invalid', $address . "\r\nBcc: other@example.invalid"] as $badAddress) {
+        check(!TestApproval::validAddress($badAddress), 'Invalid address');
+    }
+    foreach (['booking_ids' => '0', 'event_ids' => '1,invalid', 'test_start' => '2026-03-29 02:30',
+        'test_end' => '2026-12-25 16:00', 'test_run_id' => 'unapproved'] as $name => $value) {
+        try {
+            Campaign::serialize(array_replace($test, [$name => $value]));
+            check(false, 'Invalid test parameters');
+        } catch (InvalidArgumentException $expected) {
+            check(true, 'Rejected test parameter');
+        }
+    }
+    foreach (['booking_ids', 'test_start', 'test_end', 'test_run_id'] as $name) {
+        check($form->getField($name, 'params') !== false, 'Test form field ' . $name);
+    }
+    $filteredTest = $form->filter(['type' => Campaign::TYPE, 'params' => $test]);
+    check($filteredTest['params']['mode'] === 'test_send' && $filteredTest['params']['test_run_id'] === $test['test_run_id'],
+        'Test mode filter');
+    $data['params'] = $test;
+    check($model->save($data), 'Save test mode');
+    $storedTest = $db->setQuery('SELECT params FROM #__scheduler_tasks')->loadResult();
+    check($storedTest === Campaign::serialize($test) && !str_contains($storedTest, 'base64,')
+        && !str_contains($storedTest, $address), 'Stored test configuration');
+    echo 'PASS test configuration bytes ', strlen($storedTest), "\n";
+    check($model->save($data) && $storedTest === $db->setQuery('SELECT params FROM #__scheduler_tasks')->loadResult(),
+        'Stable run after saving again');
+    $manual = $scheduler->getTask(['id' => $data['id'], 'allowDisabled' => true, 'bypassScheduling' => true]);
+    check($manual instanceof Task && $manual->run(), 'Manual test mode is preflight only');
+    check($countRuns() === 0 && (int) $db->setQuery('SELECT state FROM #__scheduler_tasks')->loadResult() === 1,
+        'No consumption or deactivation by manual start');
+    check(Campaign::run(array_replace($test, ['mode' => 'test_preflight']), $time, $db)['planned'] === 1
+        && $countRuns() === 0, 'Preflight of the same selection');
+    echo "PASS test configuration, webcron provenance and manual execution\n";
+
+    $mailer = new TestMailer(new MailerFactory(new Registry([
+        'mailer' => 'smtp', 'smtpsecure' => 'tls', 'smtphost' => 'smtp.example.invalid', 'smtpport' => 587,
+        'mailfrom' => 'sender@example.invalid', 'fromname' => 'FCV Fixture', 'smtpauth' => false,
+    ])));
+    $mailWithCc = $mailer->prepare($address, $cards);
+    $mailWithCc->addCC('other@example.invalid');
+    try {
+        TestMailer::checkRecipient($mailWithCc, $address);
+        check(false, 'CC should block the handoff');
+    } catch (RuntimeException $error) {
+        check($error->getMessage() === 'Unexpected mail envelope.', 'CC rejected');
+    }
+    $smtp = new SimulatedSmtp207();
+    $send = static function (Joomla\CMS\Mail\Mail $mail) use ($smtp): bool {
+        $mail->setSMTPInstance($smtp);
+        return $mail->preSend() && $mail->postSend();
+    };
+    $before = static fn() => new DateTimeImmutable('2026-12-25 14:59:59 UTC');
+    $end = static fn() => new DateTimeImmutable('2026-12-25 16:00:00 UTC');
+    $start = static fn() => new DateTimeImmutable('2026-12-25 15:00:00 UTC');
+    check(Campaign::testWindow($test, $before()) === 'early' && Campaign::testWindow($test, $start()) === 'open'
+        && Campaign::testWindow($test, $end()) === 'expired', 'Test window');
+    check($runner->execute($test, $data['id'], $address, $mailer, $before, $send)['window'] === 'early', 'Too early');
+    foreach ([null, 'bad', 'two@example.invalid,other@example.invalid'] as $rejected) {
+        check($runner->execute($test, $data['id'], $rejected, $mailer, $clock, $send)['handoff'] === 'approval_missing',
+            'Rejected target');
+    }
+    check($runner->execute(array_replace($test, ['booking_ids' => '110, 115']), $data['id'], $address, $mailer, $clock, $send)
+        ['handoff'] === 'selection_rejected', 'Multiple buyers');
+    check($countRuns() === 0 && !$smtp->messages, 'No handoff for rejected scenarios');
+    $expired = array_replace($test, ['test_run_id' => str_repeat('b', 32)]);
+    check($runner->execute($expired, $data['id'], $address, $mailer, $end, $send)['handoff'] === 'expired'
+        && $runner->execute($expired, $data['id'], $address, $mailer, $clock, $send)['handoff'] === 'expired'
+        && !$smtp->messages, 'Expired test is closed');
+
+    $lockTask = static function () use ($db, $scheduler, $data): Task {
+        $db->setQuery("UPDATE #__scheduler_tasks SET state=1, next_execution='2026-01-01 00:00:00'")->execute();
+        $task = $scheduler->getTask(['id' => $data['id'], 'bypassScheduling' => true]);
+        check($task instanceof Task && $task->get('locked') !== null, 'Native task lock');
+        return $task;
+    };
+    $closed = $lockTask();
+    Campaign::finishTask($db, $closed, ['mode' => 'test_preflight', 'window' => 'expired']);
+    check((int) $db->setQuery('SELECT state FROM #__scheduler_tasks')->loadResult() === 1, 'Manual expired run leaves task active');
+    Campaign::finishTask($db, $closed, ['mode' => 'test_send', 'window' => 'expired', 'complete' => true]);
+    check((int) $db->setQuery('SELECT state FROM #__scheduler_tasks')->loadResult() === 0, 'Deactivate expired task');
+    $closed->releaseLock(false);
+    $activeTask = $lockTask();
+    $setEvent(1, 'Aktueller Titel', '2027-01-23 19:45:00', ['image_intro' => $green, 'image_intro_alt' => 'Grün']);
+    $db2 = new FixtureDb(['host' => $config->host, 'user' => $config->user, 'password' => $config->password,
+        'database' => $config->db, 'prefix' => $prefix, 'driver' => 'mysqli', 'utf8mb4' => true]);
+    $db2->connect();
+    $competing = new TestRun($db2);
+    $duringHandoff = static function (Joomla\CMS\Mail\Mail $mail) use ($competing, $test, $data, $address, $mailer, $clock, $send): bool {
+        $again = $competing->execute($test, $data['id'], $address, $mailer, $clock, $send);
+        check($again['handoff'] === 'reserved', 'Parallel attempt held before SMTP');
+        return $send($mail);
+    };
+    $result = $runner->execute($test, $data['id'], $address, $mailer, $clock, $duringHandoff);
+    check($result['handoff'] === 'accepted' && $result['complete'], 'Simulated SMTP acceptance');
+    Campaign::finishTask($db, $activeTask, $result);
+    check((int) $db->setQuery('SELECT state FROM #__scheduler_tasks')->loadResult() === 0, 'Deactivate accepted task');
+    $activeTask->releaseLock(false);
+    check($competing->execute($test, $data['id'], $address, $mailer, $clock, $send)['handoff'] === 'accepted'
+        && $smtp->recipients === [$address] && count($smtp->messages) === 1, 'Exactly one envelope');
+    $mime = $smtp->messages[0];
+    check(str_contains($mime, 'To: ' . $address) && str_contains($mime, 'Subject: [TEST] ')
+        && !preg_match('/^(?:Cc|Bcc):/mi', $mime)
+        && !str_contains($mime, 'sandbox@example.invalid') && !str_contains($mime, 'holder@example.invalid')
+        && str_contains($mime, 'multipart/alternative') && str_contains($mime, 'multipart/related')
+        && !str_contains($mime, 'Content-Disposition: attachment'), 'MIME envelope and alternatives');
+    $parts = [];
+    $inline = [];
+    foreach (preg_split('/^--[^\r\n]+$/m', str_replace("\r\n", "\n", $mime)) as $part) {
+        if (!preg_match('~Content-Type: (text/plain|text/html|image/(?:jpeg|png|gif))~i', $part, $match)) {
+            continue;
+        }
+        [$header, $body] = explode("\n\n", trim($part), 2);
+        $bytes = base64_decode($body, true);
+        check($bytes !== false, 'Base64 MIME');
+        if (str_starts_with($match[1], 'image/')) {
+            preg_match('/Content-ID: <([^>]+)>/', $header, $id);
+            check(!isset($inline[$id[1]]) && str_contains($header, 'Content-Disposition: inline'), 'Unique CID');
+            $inline[$id[1]] = [$match[1], $bytes];
+        } else {
+            $parts[$match[1]] = $bytes;
+        }
+    }
+    check(count($inline) === 5 && count($parts) === 2, 'MIME part count');
+    foreach (['Aktueller Titel', '20:45 Uhr', 'Gleicher Titel', '14:00 Uhr', 'Hallo Test,'] as $value) {
+        check(str_contains($parts['text/plain'], $value) && str_contains($parts['text/html'], $value), 'MIME parity');
+    }
+    check(!str_contains($parts['text/html'], 'data:image') && !str_contains($parts['text/html'], 'Rot &quot;A&quot;'), 'Current image');
+    preg_match_all('~<tr class="event-card">.*?src="cid:([^"]+)".*?</tr>~s', $parts['text/html'], $matches);
+    $greenBytes = $images->resolve(['image_intro' => $green], 'Green')['bytes'];
+    check($inline[$matches[1][0]][1] === $greenBytes && $inline[$matches[1][1]][1] === $full['bytes'], 'Current MIME images');
+    foreach ($inline as $cid => [$type, $bytes]) {
+        check(str_contains($parts['text/html'], 'cid:' . $cid), 'CID referenced');
+    }
+    if (in_array('--editor', $argv, true)) {
+        $view = $parts['text/html'];
+        foreach ($inline as $cid => [$type, $bytes]) {
+            $view = str_replace('cid:' . $cid, 'data:' . $type . ';base64,' . base64_encode($bytes), $view);
+        }
+        $file = sys_get_temp_dir() . '/cmp207-cards.html';
+        check(!file_exists($file) && file_put_contents($file, $view) === strlen($view), 'Synthetic browser fixture');
+    }
+    $smtp->uncertain = true;
+    $retry = array_replace($test, ['test_run_id' => str_repeat('c', 32)]);
+    check($runner->execute($retry, $data['id'], $address, $mailer, $clock, $send)['handoff'] === 'reserved'
+        && $competing->execute($retry, $data['id'], $address, $mailer, $clock, $send)['handoff'] === 'reserved'
+        && count($smtp->messages) === 2 && $countRuns() === 3, 'Uncertain handoff stays blocked');
+    $smtp->uncertain = false;
+    $race = array_replace($test, ['test_run_id' => str_repeat('d', 32)]);
+    $calls = 0;
+    $racingClock = static function () use (&$calls, $time, $competing, $race, $data, $address, $mailer, $clock, $send): DateTimeImmutable {
+        if (++$calls === 2) {
+            check($competing->execute($race, $data['id'], $address, $mailer, $clock, $send)['handoff'] === 'accepted',
+                'Second DB connection won the insert');
+        }
+        return $time;
+    };
+    check($runner->execute($race, $data['id'], $address, $mailer, $racingClock, $send)['handoff'] === 'accepted'
+        && count($smtp->messages) === 3 && $countRuns() === 4, 'Duplicate insert cannot send');
+    $db2->disconnect();
+    echo "PASS SMTP simulation, MIME, parallel attempt, restart and uncertain response\n";
     echo 'PASS all checks ', $GLOBALS['checks'], "\n";
 } finally {
     foreach ($tables as $table) {
@@ -540,5 +881,11 @@ try {
     }
     if ($createdForm) {
         unlink($testForm);
+    }
+    foreach ($mediaFiles as $file) {
+        unlink($file);
+    }
+    if ($mediaDir !== null) {
+        rmdir($mediaDir);
     }
 }
