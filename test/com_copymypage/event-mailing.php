@@ -106,7 +106,8 @@ final class FixtureDb extends MysqliDriver
             str_replace(chr(96), '', preg_replace("/'([^'\\\\]++|\\\\.)*+'/", "''", (string) $query)), $matches);
         foreach ($matches[1] as $table) {
             check(str_starts_with($table, '#__') || str_starts_with($table, $this->getPrefix())
-                || strtolower($table) === 'information_schema.tables', 'Unexpected fixture table ' . $table);
+                || in_array(strtolower($table), ['information_schema.tables', 'information_schema.columns'], true),
+                'Unexpected fixture table ' . $table);
         }
 
         return parent::setQuery($query, $offset, $limit);
@@ -742,11 +743,28 @@ try {
         'Stable run after saving again');
     $manual = $scheduler->getTask(['id' => $data['id'], 'allowDisabled' => true, 'bypassScheduling' => true]);
     check($manual instanceof Task && $manual->run(), 'Manual test mode is preflight only');
+    $publicReport = json_encode($manual->getContent(), JSON_THROW_ON_ERROR);
+    check(str_contains($manual->getContent()['output'] ?? '', 'selection_only') && !str_contains($publicReport, 'approval_directory'),
+        'No private diagnostics for site client');
+    $admin = new Joomla\CMS\Application\AdministratorApplication(new Joomla\Input\Input(), $settings, null, $container);
+    $admin->setDispatcher($dispatcher);
+    $admin->loadIdentity($user);
+    $plugin->setApplication($admin);
+    $manual = $scheduler->getTask(['id' => $data['id'], 'allowDisabled' => true, 'bypassScheduling' => true]);
+    check($manual instanceof Task && $manual->run(), 'Administrative preflight');
+    $adminReport = $manual->getContent()['output'] ?? '';
+    check(str_contains($adminReport, 'approval_directory') && str_contains($adminReport, 'not_configured')
+        && !str_contains($adminReport, $address) && !str_contains($adminReport, 'fixture207'), 'Anonymous administrator report');
+    $plugin->setApplication($app);
     check($countRuns() === 0 && (int) $db->setQuery('SELECT state FROM #__scheduler_tasks')->loadResult() === 1,
         'No consumption or deactivation by manual start');
     check(Campaign::run(array_replace($test, ['mode' => 'test_preflight']), $time, $db)['planned'] === 1
         && $countRuns() === 0, 'Preflight of the same selection');
     echo "PASS test configuration, webcron provenance and manual execution\n";
+    if (($argv[1] ?? '') === '--approval') {
+        require __DIR__ . '/event-mailing-approval.php';
+        approval207($db, $data['id'], $test, $time, $argv[2] ?? '');
+    }
 
     $mailer = new TestMailer(new MailerFactory(new Registry([
         'mailer' => 'smtp', 'smtpsecure' => 'tls', 'smtphost' => 'smtp.example.invalid', 'smtpport' => 587,

@@ -46,3 +46,26 @@ Die Befehle oben decken beide Phasen ab. Der Editorlauf erzeugt zusätzlich `cmp
 - **Transport** · Ein frisch erzeugter Joomla-Mailer stellte die Nachricht mit HTML, Klartext, fünf CID-Bildteilen, Betreffpräfix und genau einem Empfänger zusammen. Die PHPMailer-SMTP-Schnittstelle war vollständig simuliert. Ein konkurrierender Lauf und ein Wiederanlauf führten zu keiner zweiten Übergabe. Ein unklarer Rückgabewert hielt die Reservierung gesperrt. Der Test eines konkurrierenden Inserts nutzte zwei getrennte MySQL-Verbindungen. Die Deaktivierung nach Abschluss und Ablauf wurde mit realen Joomla-Tasksperren und synthetischen Ergebnissen geprüft.
 - **Browser** · 18 Layoutfälle sowie drei CodeMirror-Felder bestanden. Die Prüfung kombinierte drei Varianten mit 320, 390 und 1.024 Pixeln, jeweils mit und ohne Bilder.
 - **Grenzen** · Der positive Transportpfad wurde mit kontrollierter Uhr, synthetischer Freigabe und simuliertem SMTP geprüft. Der Joomla-CLI-Aufruf testete die manuelle Sperre. Der echte Webcron auf Hetzner, der reale SMTP-Server und der Posteingang bleiben Gegenstand einer separaten Abnahme.
+
+## Phase 2a · Private Freigabe für einen Testlauf
+
+[PHP-Prüffälle](../com_copymypage/event-mailing-approval.php) · [Windows-Testaufbau](../com_copymypage/event-mailing-approval.ps1) · [CLI](../../tools/copymypage-mailing/approval.php)
+
+Nach der Isolationsprüfung, dem CLI-Profil aus dem README und der Definition von $cmpOptions wie oben den folgenden Block im Repository-Stamm ausführen. Die PowerShell-Vorlage legt unter dem isolierten CLI-Tempverzeichnis einen zufällig benannten Testbaum an. Sie verwendet zwei Windows-Junctions und ruft die bestehende Regression mit --approval auf. Die Aufrufe verwenden ausschließlich synthetische Daten und eine simulierte Terminaleingabe. Die Prüfungen der CLI-Hilfe und der Kennung brauchen keine Joomla-Verbindung.
+
+~~~powershell
+$cmpSource = (Get-Content -Raw -Encoding UTF8 -LiteralPath 'test/com_copymypage/event-mailing-approval.ps1')
+$cmpScriptRoot = (Resolve-Path 'test/com_copymypage').Path
+$cmpSource = $cmpSource.Replace('$PSScriptRoot', "'$cmpScriptRoot'")
+& ([scriptblock]::Create($cmpSource)) -Php $cmpTestPhp -Options $cmpOptions
+& $cmpTestPhp @cmpOptions tools/copymypage-mailing/approval.php
+& $cmpTestPhp @cmpOptions tools/copymypage-mailing/approval.php new-id
+~~~
+
+Erwartet werden Exitcode 0, die Zeile „PASS all checks“, die Hilfe und eine einzelne Kennung aus 32 kleinen Hexadezimalzeichen. Die Variante mit --approval enthält die Phase-2-Regression. Die Testdateien und Tabellen werden nach dem Lauf entfernt.
+
+**TEST am 26.12.2026** · Joomla 6.2.2, DPCalendar 11.1.0, PHP 8.4.28, MySQL 9.7.4. Die 1.751 Prüfungen einschließlich Freigabe bestanden. Die gewöhnliche Regression bestand mit 1.071 Prüfungen, der Editorlauf mit 1.073 und der Rücklauf mit 1.074. Die 18 Layoutfälle und die drei CodeMirror-Felder bestanden. Der manuelle Joomla-Aufruf gab die Freigabediagnose nur im berechtigten Administrationskontext aus. Die Auswahl blieb auch ohne Freigabe prüfbar.
+
+Die Testfälle decken den erlaubten Eingang über public_html, den ausgeschlossenen alten Speicherort, Zielverweise, Hardlinks, Übergröße, Eigentümer, Rechte, fehlende Lesbarkeit und die Übereinstimmung von Plugin, Ziel und Webcron ab. Sie prüfen auch falsche IDs, Benachrichtigungen, Ablauf, Sandboxnachweis, konkurrierende Schreibzugriffe, geänderte Parameter und Widerruf sowie alle drei verbrauchten Laufzustände. Die Freigabeprüfung verwendete nur reservierte Beispieldomains. Der SMTP-Transport blieb in der Phase-2-Regression simuliert.
+
+**Offene Abnahme** · Windows simuliert POSIX-Metadaten, den Dateisymlink und die fehlende Verzeichnisberechtigung. Der Terminaldialog wird über eine Testfunktion bedient. Linux-Rechte, stty, die tatsächliche Joomla-Konfiguration, die Web-PHP-Lesbarkeit und das aktive Webcron-Ziel sind auf Hetzner gesondert zu prüfen.

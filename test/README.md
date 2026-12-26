@@ -4,7 +4,7 @@ Diese versionierte Ablage enthält Regressionstests und synthetische Eingabedate
 
 ## Einstieg nach Aufgabe
 
-- [Meilenstein CopyMyPage dev0.0.33](milestones/dev0.0.33.md) · Veranstaltungsmailing #207 mit Joomla-Aufgabe, CodeMirror, Empfängerauswahl, simuliertem Testversand, MIME- und Browserprüfung.
+- [Meilenstein CopyMyPage dev0.0.33](milestones/dev0.0.33.md) · Veranstaltungsmailing #207 mit Joomla-Aufgabe, CodeMirror, Empfängerauswahl, simuliertem Testversand, MIME- und Browserprüfung sowie der privaten Freigabe mit synthetischem Webcron-Ziel.
 - [Meilenstein CopyMyPage dev0.0.32](milestones/dev0.0.32.md): DPCalendar 11.1.0, Paket- und Upgrade-Abnahme, native Profile, Mail/PDF und Migration.
 - [Meilenstein CopyMyPage dev0.0.28](milestones/dev0.0.28.md): Checkout, native Buchungsbereinigung, Sitzplatzfreigabe und Warenkorbuhr.
 - [PHP-Serverzeit](com_copymypage/ticket-cart-server-time.php) und [JavaScript-Warenkorbuhr](com_copymypage/ticket-cart-clock.test.cjs): Ablaufzeit und Zeitzonen ohne MySQL.
