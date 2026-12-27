@@ -14,4 +14,13 @@
     <folder plugin="copymypage">services</folder>
     <folder>src</folder>
   </files>
+  <config>
+    <fields name="params">
+      <fieldset name="basic">
+        <field name="mailing_approval_dir" type="text" default="" filter="raw"
+          label="PLG_TASK_COPYMYPAGE_MAILING_APPROVAL_DIR"
+          description="PLG_TASK_COPYMYPAGE_MAILING_APPROVAL_DIR_DESC"/>
+      </fieldset>
+    </fields>
+  </config>
 </extension>

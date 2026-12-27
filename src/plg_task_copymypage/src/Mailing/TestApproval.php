@@ -11,8 +11,8 @@ use Joomla\Plugin\System\CopyMyPage\Extension\CopyMyPage as SystemPlugin;
 
 final class TestApproval
 {
-    private const HOST = 'test.copymypage.de';
-    private const FILE = '.copymypage-event-mailing-test.json';
+    public const HOST = 'test.copymypage.de';
+    public const PARAMETER = 'mailing_approval_dir';
 
     public static function webcron(CMSApplicationInterface $app): bool
     {
@@ -42,22 +42,54 @@ final class TestApproval
             && is_string($post['hash']) && $key !== '' && hash_equals($key, $post['hash']);
     }
 
-    public static function address(CMSApplicationInterface $app, int $taskId, array $params): ?string
+    public static function address(CMSApplicationInterface $app, int $taskId, array $params, string $path): ?string
     {
-        $root = realpath(JPATH_ROOT);
-        if (!$root || !is_readable(dirname($root) . '/' . self::FILE)) {
+        try {
+            $directory = ApprovalDirectory::resolve($path, JPATH_ROOT);
+
+            return self::verify($directory->read(), $directory->root, (string) $app->get('secret'), $taskId, $params);
+        } catch (\Throwable) {
             return null;
         }
-        $path = dirname($root) . '/' . self::FILE;
-        if (realpath($path) !== $path || !is_file($path) || (fileperms($path) & 0077) !== 0) {
-            return null;
-        }
-        $raw = @file_get_contents($path, false, null, 0, 4097);
-        if ($raw === false || strlen($raw) > 4096) {
-            return null;
+    }
+
+    /** Administrative preflight only. Never return the address, file contents or a filesystem path. */
+    public static function diagnose(string $path, string $secret, int $taskId, array $params): array
+    {
+        try {
+            $directory = ApprovalDirectory::resolve($path, JPATH_ROOT);
+        } catch (\RuntimeException $error) {
+            return ['approval_directory' => $error->getMessage(), 'approval' => 'unchecked'];
         }
 
-        return self::verify(json_decode($raw, true), $root, (string) $app->get('secret'), $taskId, $params);
+        return ['approval_directory' => 'accessible', 'approval' => self::status($directory, $secret, $taskId, $params)];
+    }
+
+    public static function status(ApprovalDirectory $directory, string $secret, int $taskId, array $params): string
+    {
+        try {
+            $approval = $directory->read();
+            if ($approval === null) {
+                return 'absent';
+            }
+            if (($params['mode'] ?? '') !== 'test_send') {
+                return 'test_send_required';
+            }
+            if (($params['notifications'] ?? null) !== Campaign::NOTIFICATIONS) {
+                return 'mismatch';
+            }
+
+            return self::verify($approval, $directory->root, $secret, $taskId, $params) !== null ? 'valid' : 'mismatch';
+        } catch (\RuntimeException $error) {
+            return $error->getMessage();
+        }
+    }
+
+    public static function signature(string $root, string $secret, int $taskId, array $params, string $address): string
+    {
+        $data = [self::HOST, $root, $taskId, $params['test_run_id'], $address, Campaign::serialize($params)];
+
+        return hash_hmac('sha256', json_encode($data, JSON_THROW_ON_ERROR), $secret);
     }
 
     public static function verify(mixed $approval, string $root, string $secret, int $taskId, array $params): ?string
@@ -65,13 +97,13 @@ final class TestApproval
         if (!is_array($approval) || count($approval) !== 6 || $secret === '' || $taskId < 1
             || ($approval['site'] ?? null) !== self::HOST || ($approval['root'] ?? null) !== $root
             || ($approval['task_id'] ?? null) !== $taskId || ($approval['run_id'] ?? null) !== ($params['test_run_id'] ?? null)
-            || !is_string($approval['recipient'] ?? null) || !is_string($approval['signature'] ?? null)
+            || !is_string($approval['run_id'] ?? null) || !is_string($approval['recipient'] ?? null)
+            || !is_string($approval['signature'] ?? null)
             || !self::validAddress($approval['recipient'])
         ) {
             return null;
         }
-        $data = [self::HOST, $root, $taskId, $approval['run_id'], $approval['recipient'], Campaign::serialize($params)];
-        $signature = hash_hmac('sha256', json_encode($data, JSON_THROW_ON_ERROR), $secret);
+        $signature = self::signature($root, $secret, $taskId, $params, $approval['recipient']);
 
         return hash_equals($signature, $approval['signature']) ? $approval['recipient'] : null;
     }

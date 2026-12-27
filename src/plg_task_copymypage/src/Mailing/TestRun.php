@@ -110,7 +110,7 @@ final class TestRun
         return $report + ['handoff' => 'reserved', 'complete' => true];
     }
 
-    private function status(string $run): ?string
+    public function status(string $run): ?string
     {
         $query = $this->db->createQuery()->select('status')->from(self::TABLE)
             ->where('run_id = :run')->bind(':run', $run);

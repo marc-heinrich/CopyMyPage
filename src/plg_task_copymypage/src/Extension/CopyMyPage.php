@@ -178,6 +178,9 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
             $params = (array) $event->getArgument('params');
             $db = Factory::getContainer()->get(DatabaseInterface::class);
             $app = $this->getApplication();
+            unset($this->snapshot['output']);
+            $path = $this->params?->get(TestApproval::PARAMETER, '');
+            $path = is_string($path) ? $path : '';
             if (($params['mode'] ?? '') === 'test_send' && TestApproval::webcron($app)) {
                 $id = $event->getTaskId();
                 $lock = $task->get('locked');
@@ -192,7 +195,7 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
                 ) {
                     throw new \RuntimeException('Test task changed.');
                 }
-                $address = TestApproval::address($app, $id, $params);
+                $address = TestApproval::address($app, $id, $params, $path);
                 if (!$app->get('mailonline') || $app->get('mailer') !== 'smtp') {
                     $address = null;
                 }
@@ -203,6 +206,13 @@ final class CopyMyPage extends CMSPlugin implements SubscriberInterface
                 );
             } else {
                 $report = Campaign::run($params, new \DateTimeImmutable('now'), $db);
+                if ($report['mode'] === 'test_preflight') {
+                    $report['selection_only'] = true;
+                    if ($app->isClient('administrator') && $app->getIdentity()?->authorise('core.manage', 'com_scheduler')) {
+                        $report += TestApproval::diagnose($path, (string) $app->get('secret'), $event->getTaskId(), $params);
+                    }
+                    $this->snapshot['output'] = json_encode($report, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT);
+                }
             }
             Campaign::finishTask($db, $task, $report);
             $blocked = in_array($report['handoff'] ?? '', ['reserved', 'approval_missing', 'selection_rejected'], true);
