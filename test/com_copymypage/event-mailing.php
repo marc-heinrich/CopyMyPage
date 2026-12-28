@@ -62,7 +62,14 @@ check(path207($root) === 'c:/wamp/www/joomla6_test' && path207($dev) === 'c:/wam
 define('_JEXEC', 1);
 define('JDEBUG', false);
 define('JPATH_BASE', $root);
-define('JPATH_PLUGINS', $root . '/plugins');
+$installed = getenv('CMP207_INSTALLED_SITE');
+$pluginRoot = $dev . '/plugins';
+if ($installed !== false) {
+    check(preg_match('~^c:/wamp/www/joomla6_test/tmp/cmp207-install-[0-9a-f]{24}$~D', path207($installed))
+        && path207($installed . '/plugins') === path207($installed) . '/plugins', 'Installed fixture path');
+    $pluginRoot = $installed . '/plugins';
+}
+define('JPATH_PLUGINS', $installed === false ? $root . '/plugins' : $pluginRoot);
 require $root . '/includes/defines.php';
 define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_scheduler');
 define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_COMPONENT);
@@ -71,8 +78,8 @@ $loader = require JPATH_LIBRARIES . '/vendor/autoload.php';
 foreach ([
     'Joomla\\Component\\Scheduler\\Administrator\\' => JPATH_ADMINISTRATOR . '/components/com_scheduler/src',
     'Joomla\\Component\\CopyMyPage\\Site\\' => $dev . '/components/com_copymypage/src',
-    'Joomla\\Plugin\\Task\\CopyMyPage\\' => $dev . '/plugins/task/copymypage/src',
-    'Joomla\\Plugin\\System\\CopyMyPage\\' => $dev . '/plugins/system/copymypage/src',
+    'Joomla\\Plugin\\Task\\CopyMyPage\\' => $pluginRoot . '/task/copymypage/src',
+    'Joomla\\Plugin\\System\\CopyMyPage\\' => $pluginRoot . '/system/copymypage/src',
     'Joomla\\Plugin\\System\\TaskNotification\\' => $root . '/plugins/system/tasknotification/src',
     'Joomla\\Plugin\\Editors\\Codemirror\\' => $root . '/plugins/editors/codemirror/src',
 ] as $ns => $path) {
@@ -100,8 +107,14 @@ final class SimulatedSmtp207 extends PHPMailer\PHPMailer\SMTP
 
 final class FixtureDb extends MysqliDriver
 {
+    public bool $sampleOnly = false;
+
     public function setQuery($query, $offset = 0, $limit = 0)
     {
+        if ($this->sampleOnly) {
+            check(!preg_match('/dpcalendar_bookings|dpcalendar_tickets|copymypage_ticket_carts|users|extensions|payment_attempts/i',
+                (string) $query), 'Sample must not read account, booking, ticket or payment data');
+        }
         preg_match_all('/\b(?:FROM|JOIN|UPDATE|INTO|TABLE(?: IF (?:NOT )?EXISTS)?)\s+([#A-Za-z0-9_.]+)/i',
             str_replace(chr(96), '', preg_replace("/'([^'\\\\]++|\\\\.)*+'/", "''", (string) $query)), $matches);
         foreach ($matches[1] as $table) {
@@ -144,7 +157,7 @@ try {
     }
     check(hash_file('sha256', $sourceForm) === hash_file('sha256', $testForm), 'Form differs from DEV');
     foreach (['scheduler_tasks', 'scheduler_logs', 'assets', 'extensions', 'users', 'dpcalendar_bookings', 'dpcalendar_tickets',
-        'dpcalendar_events', 'copymypage_ticket_carts'] as $table) {
+        'dpcalendar_events', 'copymypage_ticket_carts', 'categories'] as $table) {
         $connection->query("CREATE TABLE $prefix$table LIKE cmp_$table");
         $tables[] = $table;
     }
@@ -155,6 +168,7 @@ try {
         ('PayPal','plugin','paypal','dpcalendarpay',0,1,'{\"providers\":[{\"id\":1,\"sandbox\":0},{\"id\":2,\"sandbox\":1}]}','','')")->execute();
 
     $container = new Container();
+    $container->registerServiceProvider(new Joomla\CMS\Service\Provider\HTMLRegistry());
     $dispatcher = new Dispatcher();
     $settings = new Registry(['session' => false, 'mailonline' => false, 'offset' => 'UTC',
         'secret' => 'fixture207', 'log_path' => JPATH_ROOT . '/administrator/logs']);
@@ -206,7 +220,7 @@ try {
         $dispatcher->addSubscriber($subscriber);
     }
 
-    $app->getLanguage()->load('plg_task_copymypage', $dev . '/plugins/task/copymypage', 'de-DE', true);
+    $app->getLanguage()->load('plg_task_copymypage', $pluginRoot . '/task/copymypage', 'de-DE', true);
     $options = SchedulerHelper::getTaskOptions();
     foreach (['copymypage.release_reservations', 'copymypage.reconcile_payments', Campaign::TYPE] as $routine) {
         check($options->findOption($routine) !== null, 'Routine ' . $routine);
@@ -237,6 +251,13 @@ try {
     check(substr_count($form->getField('mailing_preview', 'params')->input, '<iframe ') === 2, 'Initial previews');
     $params = ['mode' => 'preview', 'event_ids' => '', 'individual_log' => '0', 'log_file' => ''];
     $editorMarkup = '';
+    $sourceField = $form->getField('test_source', 'params');
+    check($sourceField && $sourceField->value === 'bookings'
+        && $sourceField->showon === 'mode:test_preflight,test_send'
+        && $form->getField('booking_ids', 'params')->showon === 'mode:test_preflight,test_send[AND]test_source:bookings',
+        'Test-only source and booking toggle');
+    check(str_contains($sourceField->input, 'Testbuchungen') && str_contains($sourceField->input, 'Mustermail'),
+        'German source options');
     foreach (Templates::defaults() as $name => $html) {
         $field = $form->getField($name, 'params');
 
@@ -247,6 +268,13 @@ try {
         preg_match('/<textarea[^>]*>(.*?)<\/textarea>/s', $markup, $match);
         check(html_entity_decode($match[1], ENT_QUOTES | ENT_HTML5, 'UTF-8') === $html, 'Editor text ' . $name);
         $params[$name] = str_replace("\n", "\r\n", $html);
+    }
+    if (in_array('--source-ui', $argv, true)) {
+        $app->getDocument()->getWebAssetManager()->getRegistry()->addRegistryFile('media/system/joomla.asset.json');
+        $markup = $form->renderField('mode', 'params') . $form->renderField('test_source', 'params')
+            . $form->renderField('booking_ids', 'params');
+        $path = sys_get_temp_dir() . '/cmp207-source.html';
+        check(!file_exists($path) && file_put_contents($path, $markup) === strlen($markup), 'Source form fixture');
     }
     if (in_array('--editor', $argv, true)) {
         $path = sys_get_temp_dir() . '/cmp207-editors.html';
@@ -411,6 +439,69 @@ try {
         (7,'Broken','2027-01-31 17:00:00','2027-01-31 13:00:00',1,0),
         (8,'Outside campaign','2027-01-31 13:00:00','2027-01-31 17:00:00',1,0)")->execute();
 
+    // Select before seeding any buyers, bookings or tickets. Only public calendar rows are eligible.
+    $db->setQuery("INSERT INTO #__categories (id,parent_id,lft,rgt,level,extension,title,alias,published,access,created_time,modified_time)
+        VALUES (201,1,1,4,1,'com_dpcalendar','FCV','fcv',1,1,UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+        (202,201,2,3,2,'com_dpcalendar','FCV 2027','season',1,1,UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+        (203,1,5,6,1,'com_dpcalendar','Private','private',1,2,UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+        (204,1,7,8,1,'com_dpcalendar','Hidden','hidden',0,1,UTC_TIMESTAMP(),UTC_TIMESTAMP())")->execute();
+    $db->setQuery("INSERT INTO #__dpcalendar_events (id,catid,title,start_date,end_date,state,all_day,original_id)
+        VALUES (201,202,'Zweiter Termin','2027-01-31 13:00:00','2027-01-31 17:00:00',1,0,0),
+        (202,202,'Erster Termin','2027-01-23 18:30:00','2027-01-23 22:30:00',1,0,0),
+        (203,202,'Cancelled','2027-01-30 10:00:00','2027-01-30 11:00:00',3,0,0),
+        (204,202,'Series','2027-02-01 10:00:00','2027-02-01 11:00:00',1,0,-1),
+        (205,202,'All day','2027-02-02 00:00:00','2027-02-02 23:59:59',1,1,204),
+        (206,203,'Private','2027-01-23 19:00:00','2027-01-23 21:00:00',1,0,0),
+        (207,204,'Hidden','2027-01-23 19:00:00','2027-01-23 21:00:00',1,0,0)")->execute();
+    $sample = array_replace($dry, ['mode' => 'test_send', 'test_source' => 'sample',
+        'event_ids' => '201,202,201,203', 'test_start' => '2026-12-25 16:00', 'test_end' => '2026-12-25 17:00',
+        'test_run_id' => str_repeat('e', 32)]);
+    unset($sample['booking_ids']);
+    $time = new DateTimeImmutable('2026-12-25 15:05:00 UTC');
+    $runner = new TestRun($db);
+    $db->sampleOnly = true;
+    $report = $runner->preflight($sample, $time);
+    check($report['test_source'] === 'sample' && $report['planned'] === 1 && $report['cards'] === 2
+        && $report['text_only'] === 2 && !isset($report['buyers'], $report['bookings']), 'Two sample cards without bookings');
+    check($runner->preflight($sample + ['booking_ids' => 'invalid'], $time) === $report, 'Hidden booking values ignored');
+    check(Campaign::run(array_replace($sample, ['mode' => 'test_preflight']), $time, $db) === $report
+        && Campaign::run($sample, $time, $db) === $report, 'Shared selection of sample cards');
+    $emptySample = array_replace($sample, ['event_ids' => '203,204,206,207,999']);
+    check($runner->preflight($emptySample, $time)['planned'] === 0
+        && $runner->preflight($emptySample, $time)['cards'] === 0, 'No public event');
+    check($runner->preflight(array_replace($sample, ['event_ids' => '205']), $time)['cards'] === 1, 'Series occurrence');
+    check($runner->preflight($sample, new DateTimeImmutable('2027-01-31 13:00:00 UTC'))['planned'] === 0,
+        'Only future events');
+    $db->sampleOnly = false;
+    foreach (['access=2', 'access_content=-1', 'state=0', "publish_up='2026-12-26 00:00:00'",
+        "publish_down='2026-12-25 15:04:59'", "start_date='2028-01-23 18:30:00'", "title=''"] as $change) {
+        $db->setQuery("UPDATE #__dpcalendar_events SET $change WHERE id=202")->execute();
+        check($runner->preflight($sample, $time)['cards'] === 1, 'Excluded sample event ' . $change);
+        $db->setQuery("UPDATE #__dpcalendar_events SET access=1,access_content=1,state=1,publish_up=NULL,publish_down=NULL,
+            start_date='2027-01-23 18:30:00',title='Erster Termin' WHERE id=202")->execute();
+    }
+    $db->setQuery('UPDATE #__categories SET access=2 WHERE id=201')->execute();
+    check($runner->preflight($sample, $time)['planned'] === 0, 'Restricted calendar parent');
+    $db->setQuery('UPDATE #__categories SET access=1 WHERE id=201')->execute();
+    foreach (['', null, 'other', 1, ['sample']] as $invalidSource) {
+        try {
+            Campaign::serialize(array_replace($sample, ['test_source' => $invalidSource]));
+            check(false, 'Invalid source');
+        } catch (InvalidArgumentException $error) {
+            check($error->getMessage() === 'TEST_SOURCE', 'Invalid source rejected');
+        }
+    }
+    foreach ([['event_ids' => ''], ['test_source' => 'bookings']] as $invalid) {
+        try {
+            Campaign::serialize(array_replace($sample, $invalid));
+            check(false, 'Missing required IDs');
+        } catch (InvalidArgumentException $error) {
+            check(in_array($error->getMessage(), ['EVENT_IDS', 'BOOKING_IDS'], true), 'Required IDs by source');
+        }
+    }
+    check(Campaign::serialize($sample + ['booking_ids' => 'invalid']) !== '', 'Hidden values do not prevent saving');
+    echo "PASS sample selection without bookings, public calendar, event and source checks\n";
+
     $seed = static function (int $id, string $address, int $event, string $name = 'Anna', int $owner = 0,
         string $source = 'guest', string $payment = 'paid', int $ticketState = 1) use ($db): void {
         $uid = 'fixture-' . $id;
@@ -567,7 +658,7 @@ try {
     $paged = $selection->collect($ids, $now);
     check($paged['counts']['eligible'] === 85 && count($paged['buyers']['guest@example.invalid']['events']) === 2, 'Pagination');
     echo "PASS pagination\n";
-    $sql = file_get_contents($dev . '/plugins/task/copymypage/src/Mailing/sql/test-runs.mysql.sql');
+    $sql = file_get_contents($pluginRoot . '/task/copymypage/src/Mailing/sql/test-runs.mysql.sql');
     check(str_contains($sql, 'CREATE TABLE IF NOT EXISTS ' . chr(96) . '#__copymypage_mailing_test_runs' . chr(96)), 'Migration');
     $db->setQuery($sql)->execute();
     $tables[] = 'copymypage_mailing_test_runs';
@@ -627,11 +718,10 @@ try {
     $test = array_replace($dry, ['mode' => 'test_send', 'booking_ids' => '110, 111, 112, 113, 114, 120',
         'event_ids' => '1,2,3,4,6,8', 'test_start' => '2026-12-25 16:00', 'test_end' => '2026-12-25 17:00',
         'test_run_id' => str_repeat('a', 32)]);
-    $time = new DateTimeImmutable('2026-12-25 15:05:00 UTC');
     $clock = static fn() => $time;
-    $runner = new TestRun($db);
     $preflight = $runner->preflight($test, $time);
-    check($preflight['planned'] === 1 && $preflight['bookings'] === 6 && $preflight['cards'] === 2
+    check($preflight['test_source'] === 'bookings' && !array_key_exists('test_source', $test)
+        && $preflight['planned'] === 1 && $preflight['bookings'] === 6 && $preflight['cards'] === 2
         && $preflight['intro'] === 1 && $preflight['full'] === 1 && $preflight['invalid_ticket_or_event'] === 3,
         'Test preflight ' . json_encode($preflight));
     check($countRuns() === 0, 'Preflight writes no reservation');
@@ -727,12 +817,47 @@ try {
             check(true, 'Rejected test parameter');
         }
     }
-    foreach (['booking_ids', 'test_start', 'test_end', 'test_run_id'] as $name) {
+    foreach (['test_source', 'booking_ids', 'test_start', 'test_end', 'test_run_id'] as $name) {
         check($form->getField($name, 'params') !== false, 'Test form field ' . $name);
     }
     $filteredTest = $form->filter(['type' => Campaign::TYPE, 'params' => $test]);
     check($filteredTest['params']['mode'] === 'test_send' && $filteredTest['params']['test_run_id'] === $test['test_run_id'],
         'Test mode filter');
+    $sample['main'] = $test['main'];
+    $sample['card'] = $test['card'];
+    $sample['dashboard'] = $test['dashboard'];
+    $sample['event_ids'] = '201,202,201,203';
+    $changeSource = static function (array $params) use ($data, $model, $factory, $forms, $db, $user): array {
+        $save = array_replace($data, ['state' => 0, 'params' => $params]);
+        check($model->save($save), 'Save source');
+        $reopen = new TaskModel(['ignore_request' => true], $factory, $forms);
+        $reopen->setDatabase($db);
+        $reopen->setCurrentUser($user);
+        $reopen->getState();
+        $reopen->setState('task.id', $data['id']);
+        $item = $reopen->getItem($data['id']);
+        $form = $reopen->getForm();
+        check($item->params === json_decode(Campaign::serialize($params), true, 512, JSON_THROW_ON_ERROR)
+            && $form->getField('test_source', 'params')->value === ($params['test_source'] ?? 'bookings'),
+            'Reopen source and preserve parameters');
+
+        return $item->params;
+    };
+    $changeSource($test);
+    $changeSource(array_replace($sample, ['mode' => 'test_preflight']));
+    $savedSample = $changeSource($sample);
+    check(!isset($savedSample['booking_ids']) && $savedSample['notifications'] === Campaign::NOTIFICATIONS,
+        'Sample without booking IDs');
+    $sampleTask = $scheduler->getTask(['id' => $data['id'], 'allowDisabled' => true, 'bypassScheduling' => true]);
+    check($sampleTask instanceof Task && $sampleTask->run() && $countRuns() === 0, 'Manual sample is preflight only');
+    $sampleReport = json_decode($sampleTask->getContent()['output'] ?? '', true, 512, JSON_THROW_ON_ERROR);
+    check($sampleReport['selection_only'] === true && $sampleReport['test_source'] === 'sample'
+        && !str_contains(json_encode($sampleReport), 'Erster Termin'), 'Anonymous source and selection report');
+    $changeSource($test + ['test_source' => 'bookings']);
+    check(!$model->save(array_replace($data, ['params' => array_replace($sample, ['test_source' => 'other'])])),
+        'Unknown source rejected on save');
+    check(!$model->save(array_replace($data, ['params' => array_replace($sample, ['test_source' => 'bookings'])])),
+        'Missing bookings rejected on switch');
     $data['params'] = $test;
     check($model->save($data), 'Save test mode');
     $storedTest = $db->setQuery('SELECT params FROM #__scheduler_tasks')->loadResult();
@@ -763,7 +888,7 @@ try {
     echo "PASS test configuration, webcron provenance and manual execution\n";
     if (($argv[1] ?? '') === '--approval') {
         require __DIR__ . '/event-mailing-approval.php';
-        approval207($db, $data['id'], $test, $time, $argv[2] ?? '');
+        approval207($db, $data['id'], $test, $time, $argv[2] ?? '', $sample);
     }
 
     $mailer = new TestMailer(new MailerFactory(new Registry([
@@ -890,8 +1015,50 @@ try {
     };
     check($runner->execute($race, $data['id'], $address, $mailer, $racingClock, $send)['handoff'] === 'accepted'
         && count($smtp->messages) === 3 && $countRuns() === 4, 'Duplicate insert cannot send');
-    $db2->disconnect();
     echo "PASS SMTP simulation, MIME, parallel attempt, restart and uncertain response\n";
+
+    // The sample handoff uses the same transport, without any booking rows or ticket reads.
+    foreach (['dpcalendar_tickets', 'dpcalendar_bookings', 'copymypage_ticket_carts'] as $table) {
+        $db->setQuery('DELETE FROM #__' . $table)->execute();
+    }
+    $setEvent(202, 'Erster & aktueller Termin', '2027-01-23 18:30:00', ['image_intro' => $red]);
+    $setEvent(201, 'Zweiter Termin', '2027-01-31 13:00:00', ['image_intro' => 'https://example.invalid/blocked.jpg']);
+    $db->sampleOnly = $db2->sampleOnly = true;
+    $report = $runner->preflight($sample, $time);
+    check($report['cards'] === 2 && $report['intro'] === 1 && $report['text_only'] === 1 && $report['planned'] === 1,
+        'One local image and one text card');
+    $sampleSmtp = new SimulatedSmtp207();
+    $handoff = static function (Joomla\CMS\Mail\Mail $mail) use ($sampleSmtp, $competing, $sample, $data, $address, $mailer, $clock): bool {
+        $again = $competing->execute($sample, $data['id'], $address, $mailer, $clock, static fn() => false);
+        check($again['handoff'] === 'reserved', 'Concurrent sample blocked');
+        check(str_starts_with($mail->Subject, '[TEST] ') && str_contains($mail->Subject, 'Anna')
+            && substr_count($mail->Body, 'class="event-card"') === 2 && substr_count($mail->Body, 'class="event-photo"') === 1
+            && !str_contains($mail->Body, 'example.invalid/blocked.jpg') && !str_contains($mail->Body, 'Ein Tipp von uns'),
+            'Sample HTML and subject');
+        foreach ([$mail->Body, $mail->AltBody] as $body) {
+            check(str_contains($body, 'Hallo Anna,') && str_contains($body, '19:30 Uhr') && str_contains($body, '14:00 Uhr')
+                && strpos($body, 'Erster') < strpos($body, 'Zweiter') && !str_contains($body, 'Cancelled')
+                && !str_contains($body, 'Ein Tipp von uns'), 'Chronological sample alternatives');
+        }
+        check(count($mail->getAttachments()) === 4 && !$mail->getCcAddresses() && !$mail->getBccAddresses(),
+            'Only inline assets and no additional recipients');
+        $mail->setSMTPInstance($sampleSmtp);
+
+        return $mail->preSend() && $mail->postSend();
+    };
+    check($runner->execute($sample, $data['id'], null, $mailer, $clock, $handoff)['handoff'] === 'approval_missing'
+        && $runner->execute($sample, $data['id'], $address, $mailer, $before, $handoff)['window'] === 'early'
+        && $runner->execute($emptySample, $data['id'], $address, $mailer, $clock, $handoff)['handoff'] === 'selection_rejected'
+        && $countRuns() === 4 && !$sampleSmtp->messages, 'Blocked sample handoffs');
+    $result = $runner->execute($sample, $data['id'], $address, $mailer, $clock, $handoff);
+    check($result['handoff'] === 'accepted' && $result['test_source'] === 'sample' && $result['cards'] === 2
+        && $result['planned'] === 1 && $result['complete'], 'Sample delivered to simulator');
+    check($competing->execute($sample, $data['id'], $address, $mailer, $clock, $handoff)['handoff'] === 'accepted'
+        && $sampleSmtp->recipients === [$address] && count($sampleSmtp->messages) === 1 && $countRuns() === 5,
+        'Exactly one simulated sample message');
+    $db->sampleOnly = $db2->sampleOnly = false;
+    $db2->disconnect();
+    echo "PASS one sample handoff without bookings, concurrent attempt and restart\n";
     echo 'PASS all checks ', $GLOBALS['checks'], "\n";
 } finally {
     foreach ($tables as $table) {

@@ -74,7 +74,7 @@ function runTable207(): void
     echo "PASS MySQL and MariaDB run table metadata\n";
 }
 
-function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $time, string $home): void
+function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $time, string $home, array $sample): void
 {
     $home = str_replace('\\', '/', $home);
     check(preg_match('~^C:/wamp/copymypage-test-runtime/cli/tmp/cmp207-approval-[0-9a-f]{32}$~Di', $home)
@@ -277,6 +277,11 @@ function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $tim
             && $report['smtp'] === 'not_accepted' && $report['creation'] === 'blocked'
             && TestApproval::verify($saved, $root, $secret, $id, $test) === $address, 'Verified six-field approval');
         check($create() === 1 && $directory->read() === $saved, 'Never overwrite');
+        $sample['test_run_id'] = $run;
+        $setParams($sample);
+        check($status()['selection'] === 'planned=1' && $status()['approval'] === 'mismatch' && $count() === 0,
+            'CLI recognizes sample and rejects booking approval');
+        $setParams($test);
         $update('state=1');
         check($status()['task'] === 'active' && $status()['approval'] === 'valid' && $create() === 1, 'Active task');
         $update('state=0');
@@ -296,7 +301,16 @@ function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $tim
         file_put_contents($config, $target($web, $url, $key));
         check($revoke() === 0 && !file_exists($file) && $count() === 0, 'Revoke after parameter and Webcron change');
         file_put_contents($config, $good);
+        $setParams($sample);
+        check($status()['creation'] === 'allowed' && $status()['selection'] === 'planned=1', 'CLI sample preflight');
+        $answers = [$address, 'CREATE'];
+        check($create() === 0 && $status()['approval'] === 'valid' && $count() === 0, 'CLI sample approval');
+        $setParams(array_replace($sample, ['event_ids' => '202']));
+        check($status()['approval'] === 'mismatch', 'Changed sample event invalidates approval');
         $setParams($test);
+        check($status()['approval'] === 'mismatch', 'Changed source invalidates sample approval');
+        $answers = ['REVOKE'];
+        check($revoke() === 0 && $count() === 0, 'Revoke sample approval without reservation');
         foreach (['reserved', 'expired', 'accepted'] as $state) {
             $db->setQuery("INSERT INTO #__copymypage_mailing_test_runs (run_id,task_id,status,created_at)
                 VALUES ('$run',$id,'$state',UTC_TIMESTAMP())")->execute();
