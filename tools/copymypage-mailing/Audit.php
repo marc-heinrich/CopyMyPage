@@ -75,7 +75,17 @@ final class Audit
         $engine = $this->db->setQuery('SELECT ENGINE FROM information_schema.TABLES' . $condition)->loadResult();
         $columns = $this->db->setQuery('SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_KEY, COLLATION_NAME
             FROM information_schema.COLUMNS' . $condition . ' ORDER BY ORDINAL_POSITION')->loadAssocList();
+
+        return self::validRunTable($engine, $columns);
+    }
+
+    private static function validRunTable(mixed $engine, array $columns): bool
+    {
         foreach ($columns as &$column) {
+            // MariaDB can include the default display width for INT UNSIGNED.
+            if ($column['COLUMN_NAME'] === 'task_id' && $column['COLUMN_TYPE'] === 'int(10) unsigned') {
+                $column['COLUMN_TYPE'] = 'int unsigned';
+            }
             if ($column['COLUMN_NAME'] === 'status') {
                 $column['COLLATION_NAME'] = null;
             }

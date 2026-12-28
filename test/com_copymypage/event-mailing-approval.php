@@ -42,6 +42,38 @@ function denied207(Closure $operation, string $reason): void
     }
 }
 
+function runTable207(): void
+{
+    $schema = new ReflectionMethod(Audit::class, 'validRunTable');
+    $keys = ['COLUMN_NAME', 'COLUMN_TYPE', 'IS_NULLABLE', 'COLUMN_KEY', 'COLLATION_NAME'];
+    $columns = array_map(static fn(array $row): array => array_combine($keys, $row), [
+        ['run_id', 'char(32)', 'NO', 'PRI', 'ascii_bin'],
+        ['task_id', 'int unsigned', 'NO', '', null],
+        ['status', "enum('reserved','accepted','expired')", 'NO', '', 'utf8mb4_general_ci'],
+        ['created_at', 'datetime', 'NO', '', null],
+        ['accepted_at', 'datetime', 'YES', '', null],
+    ]);
+    check($schema->invoke(null, 'InnoDB', $columns), 'MySQL run table');
+    $columns[1]['COLUMN_TYPE'] = 'int(10) unsigned';
+    check($schema->invoke(null, 'InnoDB', $columns), 'MariaDB run table with display width');
+    check(!$schema->invoke(null, 'MyISAM', $columns), 'Reject non-transactional engine');
+    foreach (['int', 'int(10)', 'bigint unsigned', 'int(9) unsigned', 'int(10) unsigned zerofill'] as $bad) {
+        $invalid = $columns;
+        $invalid[1]['COLUMN_TYPE'] = $bad;
+        check(!$schema->invoke(null, 'InnoDB', $invalid), 'Reject task_id ' . $bad);
+    }
+    foreach ([[0, 'COLUMN_KEY', ''], [0, 'COLLATION_NAME', 'ascii_general_ci'], [1, 'IS_NULLABLE', 'YES'],
+        [2, 'COLUMN_TYPE', "enum('accepted','reserved','expired')"], [4, 'IS_NULLABLE', 'NO']] as [$index, $key, $value]) {
+        $invalid = $columns;
+        $invalid[$index][$key] = $value;
+        check(!$schema->invoke(null, 'InnoDB', $invalid), 'Reject changed column ' . $index . ' ' . $key);
+    }
+    check(!$schema->invoke(null, 'InnoDB', array_slice($columns, 0, 4)), 'Reject missing column');
+    check(!$schema->invoke(null, 'InnoDB', array_reverse($columns)), 'Reject reordered columns');
+    check(!$schema->invoke(null, 'InnoDB', [...$columns, $columns[4]]), 'Reject extra column');
+    echo "PASS MySQL and MariaDB run table metadata\n";
+}
+
 function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $time, string $home): void
 {
     $home = str_replace('\\', '/', $home);
@@ -51,6 +83,7 @@ function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $tim
     foreach (['Command', 'Audit', 'ApprovalFiles', 'WebcronTarget'] as $name) {
         require $cli . $name . '.php';
     }
+    runTable207();
     $tool = $home . '/private/copymypage-mailing';
     $web = $home . '/www';
     $root = $web . '/test-copymypage';
