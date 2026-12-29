@@ -93,6 +93,7 @@ foreach ([
     'Joomla\\Plugin\\Task\\CopyMyPage\\' => $pluginRoot . '/task/copymypage/src',
     'Joomla\\Plugin\\System\\CopyMyPage\\' => $pluginRoot . '/system/copymypage/src',
     'Joomla\\Plugin\\System\\TaskNotification\\' => $root . '/plugins/system/tasknotification/src',
+    'Joomla\\Plugin\\System\\ScheduleRunner\\' => $root . '/plugins/system/schedulerunner/src',
     'Joomla\\Plugin\\Editors\\Codemirror\\' => $root . '/plugins/editors/codemirror/src',
 ] as $ns => $path) {
     $loader->addPsr4($ns, $path);
@@ -120,9 +121,13 @@ final class SimulatedSmtp207 extends PHPMailer\PHPMailer\SMTP
 final class FixtureDb extends MysqliDriver
 {
     public bool $sampleOnly = false;
+    public int $buyerReads = 0;
 
     public function setQuery($query, $offset = 0, $limit = 0)
     {
+        if (str_contains((string) $query, 'dpcalendar_bookings')) {
+            ++$this->buyerReads;
+        }
         if ($this->sampleOnly) {
             check(!preg_match('/dpcalendar_bookings|dpcalendar_tickets|copymypage_ticket_carts|users|extensions|payment_attempts/i',
                 (string) $query), 'Sample must not read account, booking, ticket or payment data');
@@ -485,6 +490,7 @@ try {
         (202,201,2,3,2,'com_dpcalendar','FCV 2027','season',1,1,UTC_TIMESTAMP(),UTC_TIMESTAMP()),
         (203,1,5,6,1,'com_dpcalendar','Private','private',1,2,UTC_TIMESTAMP(),UTC_TIMESTAMP()),
         (204,1,7,8,1,'com_dpcalendar','Hidden','hidden',0,1,UTC_TIMESTAMP(),UTC_TIMESTAMP())")->execute();
+    $db->setQuery("UPDATE #__dpcalendar_events SET catid='202' WHERE id BETWEEN 1 AND 8")->execute();
     $db->setQuery("INSERT INTO #__dpcalendar_events (id,catid,title,start_date,end_date,state,all_day,original_id)
         VALUES (201,202,'Zweiter Termin','2027-01-31 13:00:00','2027-01-31 17:00:00',1,0,0),
         (202,202,'Erster Termin','2027-01-23 18:30:00','2027-01-23 22:30:00',1,0,0),
@@ -634,8 +640,60 @@ try {
         'mixed@example.invalid' => 'revoked', 'guest@example.invalid' => 'unsubscribed']);
     check($simulated['counts']['approved'] === 1 && $simulated['counts']['revoked'] === 1
         && $simulated['counts']['unsubscribed'] === 1 && $simulated['counts']['missing'] === 6, 'Consent counts');
+    $decisions = ['account@example.invalid' => 'approved', 'guest@example.invalid' => 'unsubscribed',
+        'mixed@example.invalid' => 'revoked', 'conflict@example.invalid' => 'approved', 'special@example.invalid' => true];
+    $approved = $selection->collectApproved($ids, $now, $decisions);
+    check(array_keys($approved['buyers']) === ['account@example.invalid']
+        && $approved['counts'] === $simulated['counts'], 'Only a valid and unambiguous approval passes');
+    check($selection->collectApproved($ids, $now, [])['buyers'] === [], 'Missing approvals block all recipients');
+    $decisions['account@example.invalid'] = 'revoked';
+    check($selection->collectApproved($ids, $now, $decisions)['buyers'] === [], 'Revocation removes the buyer');
+    foreach ([['approved', 'revoked'], 'APPROVED', true, null] as $conflict) {
+        check(!$selection->collectApproved($ids, $now, ['account@example.invalid' => $conflict])['buyers'],
+            'Conflicting or malformed consent');
+    }
+    $guest = ['guest@example.invalid' => 'approved'];
+    $guestSelection = $selection->collectApproved($ids, $now, $guest);
+    check(array_keys($guestSelection['buyers']) === array_keys($guest)
+        && array_column($guestSelection['buyers']['guest@example.invalid']['events'], 'id') === [1, 2],
+        'One buyer with repeated purchases, duplicate tickets and chronological events');
+    check(!$selection->collectApproved($ids, $now, ['holder@example.invalid' => 'approved'])['buyers'],
+        'A ticket holder cannot approve on behalf of a buyer');
+    $db->setQuery("UPDATE #__dpcalendar_bookings SET email='guest@example.invalid' WHERE id IN (16,18,20,21,26,27)")->execute();
+    $db->setQuery('UPDATE #__dpcalendar_tickets SET event_id=6 WHERE booking_id IN (16,18,20,21)')->execute();
+    check($selection->collectApproved($ids, $now, $guest) == $guestSelection,
+        'Unpaid, refunded, sandbox, unproven, invalid and unselected dates are excluded even for an approved buyer');
+    foreach (["catid='203'", "catid='204'", "catid='999'", "catid='202x'", "access=2", "access_content=-1",
+        "state=0", "publish_up='2027-01-02 00:00:00'", "publish_down='2026-12-31 00:00:00'", "original_id=-1"] as $change) {
+        $db->setQuery("UPDATE #__dpcalendar_events SET $change WHERE id=2")->execute();
+        check(!$selection->collectApproved([2], $now, $guest)['buyers']
+            && !$selection->sampleEvents([2], $now), 'Booked event visibility ' . $change);
+        $db->setQuery("UPDATE #__dpcalendar_events SET catid='202',access=1,access_content=1,state=1,
+            publish_up=NULL,publish_down=NULL,original_id=0 WHERE id=2")->execute();
+    }
+    foreach (['access=2', 'published=0'] as $change) {
+        $db->setQuery("UPDATE #__categories SET $change WHERE id=201")->execute();
+        check(!$selection->collectApproved($ids, $now, $guest)['buyers'], 'Restricted parent calendar ' . $change);
+        $db->setQuery('UPDATE #__categories SET access=1,published=1 WHERE id=201')->execute();
+    }
+    $early = new DateTimeImmutable('2026-12-29 12:00:00 UTC');
+    $inspection = Campaign::buyerPreflight($dry, $early, $db);
+    check($inspection['window'] === 'early' && $inspection['selection_only'] === true
+        && $inspection['consent_source'] === 'unconfigured' && $inspection['eligible'] === 10
+        && $inspection['approved'] === 0 && $inspection['planned'] === 0
+        && $inspection['missing'] === $inspection['eligible']
+        && !isset($inspection['buyers']) && !str_contains(json_encode($inspection, JSON_THROW_ON_ERROR), '@'),
+        'Anonymous buyer inspection before the delivery window');
+    check(Campaign::run($dry, $early, $db) === ['mode' => 'dry_run', 'window' => 'early'], 'Regular time gate');
+    $forged = array_replace($dry, ['test_source' => 'sample', 'booking_ids' => '1', 'consent_source' => 'approved',
+        'approved' => 1, 'planned' => 1, 'decisions' => $guest, 'recipient' => 'holder@example.invalid']);
+    check(Campaign::buyerPreflight($forged, $early, $db) === $inspection, 'Task parameters cannot supply consent');
+    $empty = Campaign::buyerPreflight(array_replace($forged, ['event_ids' => '201,202']), $early, $db);
+    check($empty['eligible'] === 0 && $empty['planned'] === 0, 'No sample fallback for public events without bookings');
+    echo "PASS explicit approvals, public calendars, buyer binding and early anonymous inspection\n";
     $report = Campaign::run($dry, $now, $db);
-    check($report['messages'] === 9 && $report['cards'] === 11 && $report['approved'] === 0, 'Dry run');
+    check($report['messages'] === 9 && $report['cards'] === 11 && $report['approved'] === 0
+        && $report['consent_source'] === 'unconfigured' && $report['planned'] === 0, 'Dry run');
     check(Campaign::run($dry, $now, $db) === $report && Campaign::finished($report), 'Repeatable dry run');
     echo 'PASS recipients ', json_encode($report), "\n";
     $before = $db->setQuery('SELECT COUNT(*) FROM #__dpcalendar_bookings')->loadResult();
@@ -648,6 +706,93 @@ try {
     check((int) $db->setQuery('SELECT state FROM #__scheduler_tasks')->loadResult() === $expected, 'Completion state');
     check($before === $db->setQuery('SELECT COUNT(*) FROM #__dpcalendar_bookings')->loadResult(), 'No booking changes');
     echo "PASS Joomla locking and task state\n";
+
+    $sql = file_get_contents($pluginRoot . '/task/copymypage/src/Mailing/sql/test-runs.mysql.sql');
+    check(str_contains($sql, 'CREATE TABLE IF NOT EXISTS ' . chr(96) . '#__copymypage_mailing_test_runs' . chr(96)), 'Migration');
+    $db->setQuery($sql)->execute();
+    $tables[] = 'copymypage_mailing_test_runs';
+    $db->setQuery($sql)->execute();
+    $countRuns = static fn(): int => (int) $db->setQuery('SELECT COUNT(*) FROM #__copymypage_mailing_test_runs')->loadResult();
+    check($countRuns() === 0, 'Initial test ledger');
+
+    // Use Joomla's actual administrator test endpoint with a synthetic session, user and task.
+    $admin = new Joomla\CMS\Application\AdministratorApplication(new Joomla\Input\Input(), $settings, null, $container);
+    $admin->setDispatcher($dispatcher);
+    $admin->setSession($app->getSession());
+    $admin->loadLanguage($language);
+    $admin->loadIdentity($user);
+    $admin->getInput()->set('id', $data['id']);
+    $admin->getInput()->set('params', array_replace($forged, ['event_ids' => '201,202']));
+    $runnerPlugin = new Joomla\Plugin\System\ScheduleRunner\Extension\ScheduleRunner(['name' => 'schedulerunner', 'type' => 'system']);
+    $runnerPlugin->setApplication($admin);
+    $runnerPlugin->setDispatcher($dispatcher);
+    $mailRequests = 0;
+    $container->share(Joomla\CMS\Mail\MailerFactoryInterface::class, static function () use (&$mailRequests): never {
+        ++$mailRequests;
+        throw new RuntimeException('Unexpected mailer request');
+    });
+    $db->setQuery('UPDATE #__scheduler_tasks SET state=0, params=' . $db->quote(Campaign::serialize($forged)))->execute();
+    $taskState = static fn() => $db->setQuery('SELECT state,params,locked FROM #__scheduler_tasks')->loadAssoc();
+    $before = $taskState();
+    $businessTables = ['dpcalendar_events', 'dpcalendar_bookings', 'dpcalendar_tickets', 'copymypage_ticket_carts', 'users'];
+    $snapshot = static fn() => $connection->query('CHECKSUM TABLE ' . implode(', ', array_map(
+        static fn(string $table): string => $prefix . $table, $businessTables
+    )))->fetch_all();
+    $business = $snapshot();
+    $manualRun = static function (User $identity) use ($admin, $runnerPlugin): array {
+        $admin->loadIdentity($identity);
+        $admin->getSession()->set('user', $identity);
+        $admin->getInput()->server->set('HTTP_X_CSRF_TOKEN', Joomla\CMS\Session\Session::getFormToken());
+        $event = new Event('onAjaxRunSchedulerTest');
+        $runnerPlugin->runTestCron($event);
+
+        return $event->getArgument('result');
+    };
+    Factory::$application = $admin;
+    $plugin->setApplication($admin);
+    try {
+        $result = $manualRun($user);
+        $output = $result['output'] ?? '';
+        $expected = Campaign::buyerPreflight($dry, new DateTimeImmutable('now'), $db);
+        check($result['status'] === Joomla\Component\Scheduler\Administrator\Task\Status::OK
+            && json_decode($output, true, 512, JSON_THROW_ON_ERROR) === $expected
+            && !preg_match('/@|fixture-|holder|Anna|booking_id|event_id|ticket_id|transaction_id/', $output),
+            'Anonymous disabled administrator run');
+        $restricted = new class extends User {
+            public function authorise($action, $assetname = null) { return $action === 'core.testrun'; }
+        };
+        $restricted->id = 208;
+        $restricted->guest = 0;
+        $reads = $db->buyerReads;
+        $denied = $manualRun($restricted);
+        check($denied['status'] === Joomla\Component\Scheduler\Administrator\Task\Status::KNOCKOUT
+            && !isset($denied['output']), 'No buyer inspection without scheduler management permission');
+        $unprivileged = new class extends User {
+            public function authorise($action, $assetname = null) { return $action === 'core.manage'; }
+        };
+        $unprivileged->id = 209;
+        $unprivileged->guest = 0;
+        try {
+            $manualRun($unprivileged);
+            check(false, 'Joomla must reject a user without task test rights');
+        } catch (Exception $error) {
+            check($error->getCode() === 403, 'Missing task test rights');
+        }
+        $admin->loadIdentity($user);
+        $admin->getSession()->set('user', $user);
+        $plugin->setApplication($app);
+        $siteRun = $scheduler->getTask(['id' => $data['id'], 'allowDisabled' => true, 'bypassScheduling' => true]);
+        check($siteRun instanceof Task && !$siteRun->run() && !isset($siteRun->getContent()['output']),
+            'No buyer inspection on the site client');
+        check($db->buyerReads === $reads, 'Unauthorized starts never query buyers');
+    } finally {
+        $plugin->setApplication($app);
+        Factory::$application = $app;
+        $app->getSession()->set('user', $user);
+    }
+    check((int) $before['state'] === 0 && $before === $taskState() && $snapshot() === $business
+        && $countRuns() === 0 && $mailRequests === 0, 'No state change, reservation, mail or buyer data mutation');
+    echo 'PASS disabled scheduler, permissions, no mail or reservation ', $output, "\n";
 
     // Model only. A durable claim precedes the simulated delivery. An unresolved claim stays blocked.
     $connection->query("CREATE TABLE {$prefix}simulation (campaign varchar(50), address varchar(100),
@@ -698,13 +843,6 @@ try {
     $paged = $selection->collect($ids, $now);
     check($paged['counts']['eligible'] === 85 && count($paged['buyers']['guest@example.invalid']['events']) === 2, 'Pagination');
     echo "PASS pagination\n";
-    $sql = file_get_contents($pluginRoot . '/task/copymypage/src/Mailing/sql/test-runs.mysql.sql');
-    check(str_contains($sql, 'CREATE TABLE IF NOT EXISTS ' . chr(96) . '#__copymypage_mailing_test_runs' . chr(96)), 'Migration');
-    $db->setQuery($sql)->execute();
-    $tables[] = 'copymypage_mailing_test_runs';
-    $db->setQuery($sql)->execute();
-    $countRuns = static fn(): int => (int) $db->setQuery('SELECT COUNT(*) FROM #__copymypage_mailing_test_runs')->loadResult();
-    check($countRuns() === 0, 'Initial test ledger');
     if ($approvalHome !== null) {
         check(mkdir(JPATH_ROOT . '/images'), 'Synthetic images directory');
         $createdImages = true;
@@ -825,6 +963,24 @@ try {
         check($runner->preflight($test, $time)['planned'] === 0, 'Contradictory sandbox proof ' . $fault);
     }
     $db->setQuery('UPDATE #__dpcalendar_bookings SET raw_data=' . $db->quote($proofRow) . ' WHERE id=110')->execute();
+    foreach (['invoice', 'capture', 'description'] as $index => $fault) {
+        $id = 121 + $index;
+        $seed($id, 'unclear' . $id, 1, 'Test', 0, 'guest', 'sandbox_valid');
+        $raw = $db->setQuery("SELECT raw_data FROM #__dpcalendar_bookings WHERE id=$id")->loadResult();
+        $invalid = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+        $unit = &$invalid['purchase_units'][0];
+        match ($fault) {
+            'invoice' => $unit['payments']['captures'][0]['invoice_id'] = 'mismatch',
+            'capture' => $unit['payments']['captures'][0]['id'] = 'mismatch',
+            'description' => $unit['description'] = '[999] Fixture',
+        };
+        unset($unit);
+        $db->setQuery('UPDATE #__dpcalendar_bookings SET raw_data=' . $db->quote(json_encode($invalid, JSON_THROW_ON_ERROR))
+            . " WHERE id=$id")->execute();
+        $rejected = $runner->preflight(array_replace($test, ['booking_ids' => (string) $id]), $time);
+        check($rejected['planned'] === 0 && $rejected['unclear_payment'] === 1, 'Unresolved sandbox payment ' . $fault);
+    }
+    echo "PASS three unresolved synthetic sandbox cases\n";
     $route = ['option' => 'com_ajax', 'plugin' => 'RunSchedulerWebcron', 'group' => 'system', 'format' => 'json'];
     $server = ['HTTP_HOST' => 'test.copymypage.de', 'SERVER_NAME' => 'test.copymypage.de',
         'REQUEST_METHOD' => 'POST', 'HTTPS' => 'on', 'SCRIPT_NAME' => '/index.php'];
@@ -915,9 +1071,6 @@ try {
     $publicReport = json_encode($manual->getContent(), JSON_THROW_ON_ERROR);
     check(str_contains($manual->getContent()['output'] ?? '', 'selection_only') && !str_contains($publicReport, 'approval_directory'),
         'No private diagnostics for site client');
-    $admin = new Joomla\CMS\Application\AdministratorApplication(new Joomla\Input\Input(), $settings, null, $container);
-    $admin->setDispatcher($dispatcher);
-    $admin->loadIdentity($user);
     $plugin->setApplication($admin);
     $manual = $scheduler->getTask(['id' => $data['id'], 'allowDisabled' => true, 'bypassScheduling' => true]);
     check($manual instanceof Task && $manual->run(), 'Administrative preflight');
