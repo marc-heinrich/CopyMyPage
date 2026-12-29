@@ -62,6 +62,18 @@ check(path207($root) === 'c:/wamp/www/joomla6_test' && path207($dev) === 'c:/wam
 define('_JEXEC', 1);
 define('JDEBUG', false);
 define('JPATH_BASE', $root);
+$approvalHome = null;
+if (($argv[1] ?? '') === '--approval') {
+    $approvalHome = str_replace('\\', '/', $argv[2] ?? '');
+    check(preg_match('~^C:/wamp/copymypage-test-runtime/cli/tmp/cmp207-approval-[0-9a-f]{32}$~Di', $approvalHome)
+        && path207($approvalHome . '/www/test-copymypage') === strtolower($approvalHome . '/www/test-copymypage'),
+        'Synthetic Joomla root');
+    define('JPATH_ROOT', $approvalHome . '/www/test-copymypage');
+    define('JPATH_SITE', $root);
+    define('JPATH_ADMINISTRATOR', $root . '/administrator');
+    define('JPATH_LIBRARIES', $root . '/libraries');
+    define('JPATH_CACHE', $root . '/administrator/cache');
+}
 $installed = getenv('CMP207_INSTALLED_SITE');
 $pluginRoot = $dev . '/plugins';
 if ($installed !== false) {
@@ -69,7 +81,7 @@ if ($installed !== false) {
         && path207($installed . '/plugins') === path207($installed) . '/plugins', 'Installed fixture path');
     $pluginRoot = $installed . '/plugins';
 }
-define('JPATH_PLUGINS', $installed === false ? $root . '/plugins' : $pluginRoot);
+define('JPATH_PLUGINS', $approvalHome !== null ? JPATH_ROOT . '/plugins' : ($installed === false ? $root . '/plugins' : $pluginRoot));
 require $root . '/includes/defines.php';
 define('JPATH_COMPONENT', JPATH_ADMINISTRATOR . '/components/com_scheduler');
 define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_COMPONENT);
@@ -145,8 +157,29 @@ $testForm = JPATH_PLUGINS . '/task/copymypage/forms/eventMailing.xml';
 $sourceForm = $dev . '/plugins/task/copymypage/forms/eventMailing.xml';
 $createdForm = false;
 $mediaDir = null;
+$createdImages = false;
 $mediaFiles = [];
+$fixtureFiles = $fixtureDirs = [];
 try {
+    if ($approvalHome !== null) {
+        // Joomla verifies the form paths against JPATH_ROOT. Copy only the needed fixtures into the synthetic root.
+        foreach (['task/copymypage/forms/eventMailing.xml', 'task/copymypage/forms/releaseReservations.xml',
+            'task/copymypage/forms/reconcilePayments.xml', 'system/tasknotification/forms/task_notification.xml',
+            'editors/codemirror/layouts/editors/codemirror/codemirror.php', 'layouts/joomla/form/field/list.php',
+            'layouts/joomla/form/field/textarea.php', 'layouts/joomla/form/field/text.php',
+            'layouts/joomla/form/renderlabel.php', 'layouts/joomla/form/renderfield.php',
+            'media/system/joomla.asset.json', 'media/plg_editors_codemirror/joomla.asset.json'] as $relative) {
+            $siteAsset = str_starts_with($relative, 'layouts/') || str_starts_with($relative, 'media/');
+            $source = ($siteAsset ? $root : (str_starts_with($relative, 'task/') ? $pluginRoot : $root . '/plugins')) . '/' . $relative;
+            $target = ($siteAsset ? JPATH_ROOT : JPATH_PLUGINS) . '/' . $relative;
+            for ($dir = dirname($target); !is_dir($dir); $dir = dirname($dir)) {
+                $fixtureDirs[$dir] = $dir;
+            }
+            check(!file_exists($target) && (is_dir(dirname($target)) || mkdir(dirname($target), 0700, true))
+                && copy($source, $target), 'Synthetic Joomla form or layout');
+            $fixtureFiles[] = $target;
+        }
+    }
     if (!is_file($testForm)) {
         check(path207(dirname($testForm)) === 'c:/wamp/www/joomla6_test/plugins/task/copymypage/forms', 'Form directory');
         $handle = fopen($testForm, 'xb');
@@ -171,7 +204,7 @@ try {
     $container->registerServiceProvider(new Joomla\CMS\Service\Provider\HTMLRegistry());
     $dispatcher = new Dispatcher();
     $settings = new Registry(['session' => false, 'mailonline' => false, 'offset' => 'UTC',
-        'secret' => 'fixture207', 'log_path' => JPATH_ROOT . '/administrator/logs']);
+        'secret' => 'fixture207', 'log_path' => JPATH_ADMINISTRATOR . '/logs']);
     $container->share('config', $settings, true);
     $container->share(DatabaseInterface::class, $db, true);
     $container->share(DispatcherInterface::class, $dispatcher, true);
@@ -188,7 +221,14 @@ try {
     $app = new SiteApplication(new Joomla\Input\Input(), $settings, null, $container);
     $app->setDispatcher($dispatcher);
     $app->setSession(new Joomla\CMS\Session\Session(new Joomla\Session\Storage\RuntimeStorage()));
-    (new ReflectionProperty($app, 'language'))->setValue($app, new Language('de-DE'));
+    // The synthetic root and TEST language files use different Windows paths. Avoid a second drive prefix in the cache.
+    $language = $approvalHome === null ? new Language('de-DE') : new class ('de-DE') extends Language {
+        protected function parse($fileName)
+        {
+            return is_file($fileName) ? parse_ini_file($fileName, false, INI_SCANNER_RAW) : [];
+        }
+    };
+    $app->loadLanguage($language);
     (new ReflectionProperty($app, 'template'))->setValue($app, (object) ['template' => 'cassiopeia', 'parent' => '', 'params' => new Registry()]);
     $app->loadDocument(new Joomla\CMS\Document\HtmlDocument([
         'webAssetManager' => new Joomla\CMS\WebAsset\WebAssetManager(new Joomla\CMS\WebAsset\WebAssetRegistry()),
@@ -665,8 +705,12 @@ try {
     $db->setQuery($sql)->execute();
     $countRuns = static fn(): int => (int) $db->setQuery('SELECT COUNT(*) FROM #__copymypage_mailing_test_runs')->loadResult();
     check($countRuns() === 0, 'Initial test ledger');
+    if ($approvalHome !== null) {
+        check(mkdir(JPATH_ROOT . '/images'), 'Synthetic images directory');
+        $createdImages = true;
+    }
     $mediaDir = JPATH_ROOT . '/images/' . $prefix;
-    check(path207(dirname($mediaDir)) === 'c:/wamp/www/joomla6_test/images' && mkdir($mediaDir), 'Isolated image path');
+    check(path207(dirname($mediaDir)) === path207(JPATH_ROOT) . '/images' && mkdir($mediaDir), 'Isolated image path');
     $media = 'images/' . $prefix . '/';
     foreach (['red' => [240, 20, 20], 'blue' => [20, 20, 240], 'green' => [20, 240, 20]] as $color => $rgb) {
         $image = imagecreatetruecolor(300, 300);
@@ -888,7 +932,7 @@ try {
     echo "PASS test configuration, webcron provenance and manual execution\n";
     if (($argv[1] ?? '') === '--approval') {
         require __DIR__ . '/event-mailing-approval.php';
-        approval207($db, $data['id'], $test, $time, $argv[2] ?? '', $sample);
+        approval207($db, $data['id'], $test, $time, $approvalHome, $sample, $scheduler, $plugin, $admin, $app);
     }
 
     $mailer = new TestMailer(new MailerFactory(new Registry([
@@ -1072,5 +1116,15 @@ try {
     }
     if ($mediaDir !== null) {
         rmdir($mediaDir);
+    }
+    if ($createdImages) {
+        rmdir(JPATH_ROOT . '/images');
+    }
+    foreach ($fixtureFiles as $file) {
+        unlink($file);
+    }
+    rsort($fixtureDirs);
+    foreach ($fixtureDirs as $dir) {
+        rmdir($dir);
     }
 }

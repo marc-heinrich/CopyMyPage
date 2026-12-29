@@ -1,6 +1,27 @@
 <?php
 declare(strict_types=1);
 
+namespace Joomla\Plugin\Task\CopyMyPage\Mailing {
+    // Limit Windows metadata simulation to the two synthetic paths during the administrator run.
+    function lstat(string $path): array|false
+    {
+        $directory = \WindowsDirectory207::$administrator;
+        if ($directory && in_array($path, [$directory->path, $directory->path . '/' . ApprovalDirectory::FILE], true)) {
+            return $directory->attributes($path);
+        }
+
+        return \lstat($path);
+    }
+
+    function is_executable(string $path): bool
+    {
+        $directory = \WindowsDirectory207::$administrator;
+
+        return $directory && $directory->path === $path ? $directory->readable($path) : \is_executable($path);
+    }
+}
+
+namespace {
 use CopyMyPage\MailingCli\ApprovalFiles;
 use CopyMyPage\MailingCli\Audit;
 use CopyMyPage\MailingCli\Command;
@@ -12,17 +33,18 @@ use Joomla\Plugin\Task\CopyMyPage\Mailing\TestApproval;
 // Windows cannot reproduce POSIX permissions. Only this fixture substitutes the lstat mode and access result.
 final class WindowsDirectory207 extends ApprovalDirectory
 {
+    public static ?self $administrator = null;
     public static array $overrides = [];
     public static bool $accessible = true;
 
-    protected function readable(string $path): bool
+    public function readable(string $path): bool
     {
         return self::$accessible && is_readable($path);
     }
 
-    protected function attributes(string $path): array|false
+    public function attributes(string $path): array|false
     {
-        $stat = parent::attributes($path);
+        $stat = lstat($path);
         if (!$stat) {
             return false;
         }
@@ -74,7 +96,10 @@ function runTable207(): void
     echo "PASS MySQL and MariaDB run table metadata\n";
 }
 
-function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $time, string $home, array $sample): void
+function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $time, string $home, array $sample,
+    Joomla\Component\Scheduler\Administrator\Scheduler\Scheduler $scheduler,
+    Joomla\Plugin\Task\CopyMyPage\Extension\CopyMyPage $plugin,
+    Joomla\CMS\Application\AdministratorApplication $admin, Joomla\CMS\Application\SiteApplication $app): void
 {
     $home = str_replace('\\', '/', $home);
     check(preg_match('~^C:/wamp/copymypage-test-runtime/cli/tmp/cmp207-approval-[0-9a-f]{32}$~Di', $home)
@@ -92,7 +117,8 @@ function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $tim
     $file = $tool . '/' . ApprovalDirectory::FILE;
     $legacy = $web . '/' . ApprovalDirectory::FILE;
     $config = $cron . '/webcron.config.php';
-    $secret = 'synthetic207Secret';
+    $secret = (string) $admin->get('secret');
+    check($secret === 'fixture207', 'Synthetic Joomla configuration');
     $key = 'Synthetic207Key';
     $address = 'operator@example.invalid';
     $files = [$root . '/configuration.php', $cron . '/webcron.php', $config, $legacy, $file, $tool . '/.approval.lock',
@@ -145,12 +171,12 @@ function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $tim
             "<?php return ['joomla_root'=>'$path','url'=>'$url','key'=>'$value','timeout'=>45,'requests'=>4];";
         $url = 'https://test.copymypage.de/index.php';
         $good = $target($site, $url, $key);
-        $scheduler = ['webcron' => ['enabled' => 1, 'key' => $key], 'lazy_scheduler' => ['enabled' => 0]];
-        $plugin = [TestApproval::PARAMETER => $tool];
+        $schedulerConfig = ['webcron' => ['enabled' => 1, 'key' => $key], 'lazy_scheduler' => ['enabled' => 0]];
+        $pluginParams = [TestApproval::PARAMETER => $tool];
         foreach ([
-            ['plugin', 'task', 'copymypage', $plugin], ['plugin', 'system', 'copymypage', []],
+            ['plugin', 'task', 'copymypage', $pluginParams], ['plugin', 'system', 'copymypage', []],
             ['plugin', 'system', 'schedulerunner', []], ['plugin', 'system', 'tasknotification', []],
-            ['component', '', 'com_scheduler', $scheduler],
+            ['component', '', 'com_scheduler', $schedulerConfig],
         ] as [$type, $folder, $element, $values]) {
             $db->setQuery("INSERT INTO #__extensions (name,type,element,folder,client_id,enabled,params,custom_data,manifest_cache)
                 VALUES ('$element','$type','$element','$folder',0,1," . $db->quote(json_encode($values)) . ",'','')")->execute();
@@ -204,7 +230,7 @@ function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $tim
         $db->setQuery("UPDATE #__extensions SET enabled=1 WHERE element='copymypage' AND folder='system'")->execute();
         $db->setQuery("UPDATE #__extensions SET params='{}' WHERE element='copymypage' AND folder='task'")->execute();
         check($create() === 1, 'Missing directory parameter');
-        $db->setQuery('UPDATE #__extensions SET params=' . $db->quote(json_encode($plugin))
+        $db->setQuery('UPDATE #__extensions SET params=' . $db->quote(json_encode($pluginParams))
             . " WHERE element='copymypage' AND folder='task'")->execute();
         $db->setQuery('ALTER TABLE #__copymypage_mailing_test_runs DROP PRIMARY KEY')->execute();
         check($create() === 1 && $audit->check()['run_table'] === 'invalid', 'Missing unique protection');
@@ -301,16 +327,105 @@ function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $tim
         file_put_contents($config, $target($web, $url, $key));
         check($revoke() === 0 && !file_exists($file) && $count() === 0, 'Revoke after parameter and Webcron change');
         file_put_contents($config, $good);
+        $manual = static function () use ($db, $id, $scheduler, $plugin, $admin, $app, $directory, $count): array {
+            $savedParams = $db->setQuery('SELECT params FROM #__scheduler_tasks WHERE id=' . $id)->loadResult();
+            $config = $plugin->params;
+            $plugin->setApplication($admin);
+            $plugin->params = new Joomla\Registry\Registry([TestApproval::PARAMETER => $directory->path]);
+            WindowsDirectory207::$administrator = $directory;
+            try {
+                $task = $scheduler->getTask(['id' => $id, 'allowDisabled' => true, 'bypassScheduling' => true]);
+                check($task instanceof Joomla\Component\Scheduler\Administrator\Task\Task && $task->get('locked') !== null
+                    && (int) $task->get('state') === 0, 'Disabled administrative task with scheduler lock');
+                $params = (array) $task->get('params');
+                check($task->run(), 'Manual administrator run');
+                $report = json_decode($task->getContent()['output'] ?? '', true, 512, JSON_THROW_ON_ERROR);
+                check($report['mode'] === 'test_preflight' && $report['selection_only'] === true
+                    && $report['test_source'] === 'sample' && $report['planned'] === 1 && $report['cards'] === 4
+                    && $report['approval_directory'] === 'accessible', 'Administrative sample report');
+                check($count() === 0 && !$admin->get('mailonline')
+                    && $db->setQuery('SELECT params FROM #__scheduler_tasks WHERE id=' . $id)->loadResult() === $savedParams
+                    && (int) $db->setQuery('SELECT state FROM #__scheduler_tasks WHERE id=' . $id)->loadResult() === 0,
+                    'Manual preflight preserves the disabled task and run history');
+
+                return [$report['approval'], $params];
+            } finally {
+                WindowsDirectory207::$administrator = null;
+                $plugin->params = $config;
+                $plugin->setApplication($app);
+            }
+        };
+        $db->setQuery("INSERT INTO #__dpcalendar_events (id,catid,title,start_date,end_date,state,all_day,original_id)
+            VALUES (208,202,'Fourth sample event','2027-02-03 10:00:00','2027-02-03 11:00:00',1,0,0)")->execute();
+        $sample['event_ids'] = '201,202,205,208';
         $setParams($sample);
+        check($manual()[0] === 'absent', 'Absent approval in Joomla');
         check($status()['creation'] === 'allowed' && $status()['selection'] === 'planned=1', 'CLI sample preflight');
         $answers = [$address, 'CREATE'];
         check($create() === 0 && $status()['approval'] === 'valid' && $count() === 0, 'CLI sample approval');
+        [$manualStatus, $schedulerParams] = $manual();
+        $cliParams = [];
+        $cliReport = $audit->status($id, $cliParams);
+        $cliNotifications = $cliParams['notifications'];
+        $taskNotifications = $schedulerParams['notifications'];
+        $signatureValid = TestApproval::verify($directory->read(), $directory->root, $secret, $id, $schedulerParams) !== null;
+        echo 'CLI type=', get_debug_type($cliNotifications), ' strict=', (int) ($cliNotifications === Campaign::NOTIFICATIONS),
+            ' valid=', (int) ($cliReport['approval'] === 'valid'), PHP_EOL;
+        echo 'Joomla type=', get_debug_type($taskNotifications), ' strict=', (int) ($taskNotifications === Campaign::NOTIFICATIONS),
+            ' exact_fields=', (int) ($taskNotifications instanceof stdClass && get_object_vars($taskNotifications) === Campaign::NOTIFICATIONS),
+            ' verified=', (int) $signatureValid, ' valid=', (int) ($manualStatus === 'valid'), PHP_EOL;
+        check($cliReport['approval'] === 'valid' && $cliReport['notifications'] === 'off' && $cliReport['run'] === 'unused'
+            && $signatureValid && $manualStatus === 'valid', 'CLI and Joomla must agree on the same approval');
+        $invalid = [null, '0', false, 0, [], new ArrayObject(Campaign::NOTIFICATIONS)];
+        foreach (array_keys(Campaign::NOTIFICATIONS) as $keyName) {
+            foreach ([1, '0', false, 0.0, null] as $value) {
+                $invalid[] = array_replace(Campaign::NOTIFICATIONS, [$keyName => $value]);
+            }
+            $missing = Campaign::NOTIFICATIONS;
+            unset($missing[$keyName]);
+            $invalid[] = $missing;
+        }
+        $invalid[] = Campaign::NOTIFICATIONS + ['extra' => 0];
+        foreach ($invalid as $value) {
+            $forms = is_array($value) ? [$value, (object) $value] : [$value];
+            foreach ($forms as $form) {
+                $changed = array_replace($schedulerParams, ['notifications' => $form]);
+                check(TestApproval::status($directory, $secret, $id, $changed) === 'mismatch', 'Invalid notifications');
+            }
+        }
+        $missing = $schedulerParams;
+        unset($missing['notifications']);
+        check(TestApproval::status($directory, $secret, $id, $missing) === 'mismatch', 'Missing notifications');
+        foreach ([
+            ['test_source' => 'bookings', 'booking_ids' => '110'],
+            ['event_ids' => '202'],
+            ['main' => $sample['main'] . "\n<!-- changed -->"],
+            ['test_run_id' => str_repeat('f', 32)],
+        ] as $change) {
+            $changed = array_replace($schedulerParams, $change);
+            check(TestApproval::status($directory, $secret, $id, $changed) === 'mismatch'
+                && TestApproval::verify($directory->read(), $directory->root, $secret, $id, $changed) === null,
+                'Changed signed parameters');
+        }
+        WindowsDirectory207::$administrator = $directory;
+        try {
+            $recipient = TestApproval::address($admin, $id, $schedulerParams, $directory->path);
+            check($recipient === $address && !TestApproval::webcron($admin), 'Verified recipient without CLI dispatch');
+            check(TestApproval::address($admin, $id, $changed, $directory->path) === null,
+                'Changed run rejected by transport approval lookup');
+        } finally {
+            WindowsDirectory207::$administrator = null;
+        }
+        echo "PASS strict notification values and stale approvals\n";
         $setParams(array_replace($sample, ['event_ids' => '202']));
         check($status()['approval'] === 'mismatch', 'Changed sample event invalidates approval');
         $setParams($test);
         check($status()['approval'] === 'mismatch', 'Changed source invalidates sample approval');
         $answers = ['REVOKE'];
         check($revoke() === 0 && $count() === 0, 'Revoke sample approval without reservation');
+        $setParams($sample);
+        check($manual()[0] === 'absent' && $status()['approval'] === 'absent', 'Revoked approval absent in both paths');
+        $setParams($test);
         foreach (['reserved', 'expired', 'accepted'] as $state) {
             $db->setQuery("INSERT INTO #__copymypage_mailing_test_runs (run_id,task_id,status,created_at)
                 VALUES ('$run',$id,'$state',UTC_TIMESTAMP())")->execute();
@@ -341,4 +456,5 @@ function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $tim
             rmdir($tool);
         }
     }
+}
 }
