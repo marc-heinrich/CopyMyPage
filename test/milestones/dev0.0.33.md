@@ -87,3 +87,27 @@ Die [Regression](../com_copymypage/event-mailing.php) verwendet nach der Musterm
 **Testumgebung 30.12.2026** · Joomla 6.2.2, DPCalendar 11.1.0, PHP 8.4.28 und MySQL 9.7.4. DEV und das installierte Vorprüfungs-ZIP 0.0.33 bestanden die Regression ohne beziehungsweise mit `--approval`. Der manuelle Lauf lieferte `window=early`, `selection_only=true`, `consent_source=unconfigured`, `eligible=0`, `unclear_payment=46` und `planned=0`. Die Käuferprüfung löste keine Mailübergabe und keine Reservierung aus. SMTP und Zahlungsantworten waren simuliert.
 
 Der [native Checkout-Test](../com_copymypage/native-dpcalendar-cleanup-mysql.php) mit `--installed-candidate --driver=mysqli --suite=native-paid-checkout` bestand im lokalen TEST. In einer ergänzenden Simulation ersetzte der native Callback die gespeicherte Order-ID durch die Capture-ID. Die Buchungsintegrität blieb auch nach Austausch von Beleg und Transaktionskennung gültig. Die Ablehnung beider FCV-Varianten belegt daher keine Erkennung der Vertauschung. Für die operative Auswahl fehlt ein unabhängiger Nachweis der ursprünglichen Zuordnung. Es entstand kein neues ZIP.
+
+## #207 · FCV-Terminerinnerung · Schritt 1
+
+**Testumgebung 30.12.2026** · DEV-Plugin in der isolierten Joomla-TEST-Laufzeit mit Joomla 6.2.2, DPCalendar 11.1.0, PHP 8.4.28 und MySQL 9.7.4. Die früheren Abschnitte dokumentieren die damalige Neujahrsaktion. Für die Terminerinnerung gilt die [aktuelle Entscheidung in #207](https://github.com/marc-heinrich/CopyMyPage/issues/207) mit DPCalendar als alleiniger Quelle für den Zahlungsstatus.
+
+Nach der Isolationsprüfung und der CLI-Initialisierung unter „Ausführung“ im Repository-Stamm die [PHP-Regression](../com_copymypage/event-mailing.php) starten. Für den zweiten Lauf mit `--approval` den PowerShell-Block unter „Phase 2a“ verwenden. Die Tests simulieren die Joomla-Anmeldung, Webcron und SMTP. Die Datenbank enthält für den Lauf eigene zufällig präfixierte Tabellen mit synthetischen Buchungen.
+
+- `& $cmpTestPhp @cmpOptions test/com_copymypage/event-mailing.php` · Exitcode 0, 1.835 Prüfungen bestanden.
+- Mit [Testfreigabe und CLI](../com_copymypage/event-mailing-approval.php) · Exitcode 0, 2.822 Prüfungen bestanden. CLI-Hilfe und `new-id` ebenfalls erfolgreich.
+- PHP-Lint für alle sieben geänderten PHP-Dateien bestanden.
+
+**Soll und Ist** · 46 Buchungen, sieben Tage Vorlauf, leere Historie und angenommene erfolgreiche Übergabe je Fälligkeitstag. Die Regression prüft jede Karte beim zugehörigen Käufer und die Summen des deaktivierten Joomla-Tasks. Die erste Zahl je Spalte ist das Soll, die zweite das Ist.
+
+| Versandtag 2027 | Fällige Adressen | Bereits berücksichtigt | Neue Erinnerungen | Karten |
+| --- | ---: | ---: | ---: | ---: |
+| 16.01. | 14 / 14 | 0 / 0 | 14 / 14 | 21 / 21 |
+| 23.01. | 11 / 11 | 3 / 3 | 8 / 8 | 10 / 10 |
+| 24.01. | 14 / 14 | 3 / 3 | 11 / 11 | 12 / 12 |
+| 30.01. | 8 / 8 | 4 / 4 | 4 / 4 | 4 / 4 |
+| **Saison** | **47 / 47** | **10 / 10** | **37 / 37** | **47 / 47** |
+
+Der feste Sollvergleich nutzt die simulierte Zeit vor Saisonbeginn. Der manuelle Joomla-Aufruf wird mit der Prognose zur tatsächlichen Laufzeit verglichen. Am 30.12. lieferten beide dieselbe Tagesplanung. Die Saisonzeile summiert die fälligen Adressen je Tag. Über die Saison sind es 37 unterschiedliche Käuferadressen.
+
+Geprüft sind auch die Berliner Zeitgrenzen, Sommerzeit, ein ausgefallener Tag, kurzfristige Buchungen, Mehrfachkäufe, Seitenwechsel, Kontonachweise, Gastkäufe, widersprüchliche Identitäten und die öffentliche Sichtbarkeit. Die SQL-Prüfung meldete null Zugriffe auf Zahlungsfelder. Der Probelauf erzeugte null Mailübergaben und null Reservierungen. Die Simulation der bereits berücksichtigten Adressen läuft ausschließlich im Speicher. Die dauerhafte Saisonsperre gehört zu Schritt 3.

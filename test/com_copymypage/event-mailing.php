@@ -122,10 +122,19 @@ final class FixtureDb extends MysqliDriver
 {
     public bool $sampleOnly = false;
     public int $buyerReads = 0;
+    public int $paymentReads = 0;
 
     public function setQuery($query, $offset = 0, $limit = 0)
     {
-        if (str_contains((string) $query, 'dpcalendar_bookings')) {
+        $sql = (string) $query;
+        if (preg_match('/^\s*SELECT\b/i', $sql)
+            && preg_match('/\b(?:raw_data|transaction_id|payment_provider|native_payment_phase|txn_type|txn_currency|'
+                . 'currency|price|gross_amount|payment_attempts|dpcalendarpay|provider|paypal)\b/i', $sql)
+        ) {
+            ++$this->paymentReads;
+            throw new LogicException('Mailing queried payment fields');
+        }
+        if (str_contains($sql, 'dpcalendar_bookings')) {
             ++$this->buyerReads;
         }
         if ($this->sampleOnly) {
@@ -202,8 +211,7 @@ try {
     $db->setQuery("INSERT INTO #__assets (id,parent_id,lft,rgt,level,name,title,rules)
         VALUES (1,0,0,3,0,'root.1','Root','{}'),(2,1,1,2,1,'com_scheduler','Tasks','{}')")->execute();
     $db->setQuery("INSERT INTO #__extensions (name,type,element,folder,client_id,enabled,params,custom_data,manifest_cache)
-        VALUES ('CodeMirror','plugin','codemirror','editors',0,1,'{}','',''),
-        ('PayPal','plugin','paypal','dpcalendarpay',0,1,'{\"providers\":[{\"id\":1,\"sandbox\":0},{\"id\":2,\"sandbox\":1}]}','','')")->execute();
+        VALUES ('CodeMirror','plugin','codemirror','editors',0,1,'{}','','')")->execute();
 
     $container = new Container();
     $container->registerServiceProvider(new Joomla\CMS\Service\Provider\HTMLRegistry());
@@ -439,10 +447,19 @@ try {
     echo 'PASS dry run bytes ', strlen($saved), "\n";
 
     $cases = [
-        '2027-01-01 00:00:00' => 'early', '2027-01-01 00:01:00' => 'open',
-        '2027-01-01 00:05:00' => 'open', '2027-01-01 23:59:59' => 'open',
-        '2027-01-02 00:00:00' => 'expired', '2028-01-01 00:05:00' => 'expired',
+        '2027-01-16 09:59:59' => 'early', '2027-01-16 10:00:00' => 'open',
+        '2027-01-16 23:59:59' => 'open', '2027-01-17 00:00:00' => 'early',
+        '2028-03-26 10:00:00' => 'open',
     ];
+    check(Campaign::leadDays($dry) === 7 && Campaign::leadDays(['lead_days' => '25']) === 25, 'Lead time');
+    foreach ([0, -1, 1.5, '1.5', '0', 'two', ['7'], null, true] as $wrong) {
+        try {
+            Campaign::serialize(array_replace($dry, ['lead_days' => $wrong]));
+            check(false, 'Invalid lead time');
+        } catch (InvalidArgumentException $exception) {
+            check($exception->getMessage() === 'LEAD_DAYS', 'Reject invalid lead time');
+        }
+    }
     $zone = new DateTimeZone('Europe/Berlin');
     foreach (['UTC', 'America/New_York', 'Asia/Tokyo'] as $serverZone) {
         date_default_timezone_set($serverZone);
@@ -452,7 +469,7 @@ try {
         }
     }
     date_default_timezone_set('UTC');
-    $now = new DateTimeImmutable('2026-12-31 23:05:00 UTC');
+    $now = new DateTimeImmutable('2027-01-16 10:00:00', $zone);
     $templates = new Templates($dry);
     $previews = $templates->previews();
     check($templates->render('', []) === null, 'No greeting without tickets');
@@ -479,7 +496,7 @@ try {
         (2,'Karneval Alt & Jung','2027-01-31 13:00:00','2027-01-31 17:00:00',1,0),
         (3,'Canceled','2027-01-30 10:00:00','2027-01-30 11:00:00',3,0),
         (4,'Past','2026-12-31 23:00:00','2027-01-01 03:00:00',1,0),
-        (5,'Wrong year','2028-01-01 00:00:00','2028-01-02 00:00:00',1,0),
+        (5,'Unpublished','2028-01-01 00:00:00','2028-01-02 00:00:00',0,0),
         (6,'All day','2027-02-01 00:00:00','2027-02-02 00:00:00',1,1),
         (7,'Broken','2027-01-31 17:00:00','2027-01-31 13:00:00',1,0),
         (8,'Outside campaign','2027-01-31 13:00:00','2027-01-31 17:00:00',1,0)")->execute();
@@ -519,8 +536,11 @@ try {
     check($runner->preflight($sample, new DateTimeImmutable('2027-01-31 13:00:00 UTC'))['planned'] === 0,
         'Only future events');
     $db->sampleOnly = false;
+    $db->setQuery("UPDATE #__dpcalendar_events SET start_date='2028-01-23 18:30:00',end_date='2028-01-23 22:30:00' WHERE id=202")->execute();
+    check($runner->preflight($sample, $time)['cards'] === 2, 'No hard-coded season year');
+    $db->setQuery("UPDATE #__dpcalendar_events SET start_date='2027-01-23 18:30:00',end_date='2027-01-23 22:30:00' WHERE id=202")->execute();
     foreach (['access=2', 'access_content=-1', 'state=0', "publish_up='2026-12-26 00:00:00'",
-        "publish_down='2026-12-25 15:04:59'", "start_date='2028-01-23 18:30:00'", "title=''"] as $change) {
+        "publish_down='2026-12-25 15:04:59'", "start_date='2026-01-23 18:30:00'", "title=''"] as $change) {
         $db->setQuery("UPDATE #__dpcalendar_events SET $change WHERE id=202")->execute();
         check($runner->preflight($sample, $time)['cards'] === 1, 'Excluded sample event ' . $change);
         $db->setQuery("UPDATE #__dpcalendar_events SET access=1,access_content=1,state=1,publish_up=NULL,publish_down=NULL,
@@ -549,44 +569,21 @@ try {
     echo "PASS sample selection without bookings, public calendar, event and source checks\n";
 
     $seed = static function (int $id, string $address, int $event, string $name = 'Anna', int $owner = 0,
-        string $source = 'guest', string $payment = 'paid', int $ticketState = 1) use ($db): void {
-        $uid = 'fixture-' . $id;
-        $capture = ['id' => 'cap' . $id, 'status' => 'COMPLETED', 'final_capture' => true,
-            'amount' => ['value' => '12.00', 'currency_code' => 'EUR'],
-            'links' => [['href' => 'https://api-m.paypal.com/v2/payments/captures/cap' . $id]]];
-        if ($payment === 'partial') {
-            $capture['status'] = 'PARTIALLY_REFUNDED';
-        }
-        if ($payment === 'mismatch') {
-            $capture['amount']['value'] = '1.00';
-        }
-        $order = ['status' => 'COMPLETED', 'intent' => 'CAPTURE',
-            'purchase_units' => [['invoice_number' => $uid, 'payments' => ['captures' => [$capture]]]]];
-        if ($payment === 'sandbox_valid') {
-            $capture['links'][0]['href'] = 'https://api-m.sandbox.paypal.com/v2/payments/captures/cap' . $id;
-            $capture['seller_receivable_breakdown'] = ['gross_amount' => $capture['amount']];
-            $order['id'] = 'order' . $id;
-            $order['purchase_units'][0] = ['invoice_number' => (string) (910000 + $id),
-                'description' => '[' . $id . '] Fixture', 'payments' => ['captures' => [$capture]]];
-        }
-        $raw = $payment === 'transaction_only' ? '' : json_encode($order, JSON_THROW_ON_ERROR);
-        $state = match ($payment) { 'pending' => 3, 'cancelled' => 6, 'refund' => 7, default => 1 };
-        $provider = in_array($payment, ['sandbox', 'sandbox_valid'], true) ? 'paypal-2' : 'paypal-1';
-        $db->setQuery('INSERT INTO #__dpcalendar_bookings (id,uid,email,first_name,name,user_id,state,price,currency,'
-            . 'payment_provider,transaction_id,txn_type,txn_currency,gross_amount,raw_data) VALUES ('
-            . implode(',', [$id, $db->quote($uid), $db->quote($address . '@example.invalid'), $db->quote($name),
-                "'Test'", $owner, $state, "12,'EUR'", $db->quote($provider), $db->quote($capture['id']),
-                "'paypal','EUR',12", $db->quote($raw)]) . ')')->execute();
-        $db->setQuery("INSERT INTO #__dpcalendar_tickets (booking_id,event_id,uid,user_id,price,state,email)
-            VALUES ($id,$event,'ticket$id',$owner,12,$ticketState,'holder@example.invalid')")->execute();
+        string $source = 'guest', int $state = 1, int $ticketState = 1) use ($db): void {
+        $email = $address === '' ? '' : $address . '@example.invalid';
+        $db->setQuery('INSERT INTO #__dpcalendar_bookings (id,uid,email,first_name,name,user_id,state) VALUES ('
+            . implode(',', [$id, $db->quote('fixture-' . $id), $db->quote($email), $db->quote($name),
+                "'Test'", $owner, $state]) . ')')->execute();
+        $db->setQuery("INSERT INTO #__dpcalendar_tickets (booking_id,event_id,uid,user_id,state,email)
+            VALUES ($id,$event,'ticket$id',$owner,$ticketState,'holder@example.invalid')")->execute();
         $actor = $source === 'authenticated' ? $owner : 0;
         $proof = ['version' => 2, 'acceptedAt' => '2026-12-20 12:00:00', 'eventIds' => [$event],
-            'cartRevision' => 1, 'provider' => ['id' => $provider, 'currency' => 'EUR', 'total' => 12],
+            'cartRevision' => 1,
             'bookingOwner' => ['source' => $source, 'actorId' => $actor, 'userId' => $source === 'guest' ? 0 : $owner]];
         $snapshot = $source === 'missing' ? '' : json_encode($proof, JSON_THROW_ON_ERROR);
-        $db->setQuery("INSERT INTO #__copymypage_ticket_carts (booking_id,user_id,status,token_hash,created,modified,expires_at,terms_accepted_at,terms_snapshot,revision,payment_provider)
+        $db->setQuery("INSERT INTO #__copymypage_ticket_carts (booking_id,user_id,status,token_hash,created,modified,expires_at,terms_accepted_at,terms_snapshot,revision)
             VALUES ($id,$actor,1,'fixture$id','2026-12-20','2026-12-20','2026-12-21','2026-12-20 12:00:00',"
-            . $db->quote($snapshot) . ",2,'$provider')")->execute();
+            . $db->quote($snapshot) . ",2)")->execute();
     };
     $seed(1, 'guest', 2);
     $seed(2, 'GUEST', 1);
@@ -603,21 +600,23 @@ try {
     $seed(13, 'conflict', 1, 'Anna');
     $seed(14, 'conflict', 2, 'Max');
     $seed(15, 'invalid address', 1);
-    foreach (['pending', 'cancelled', 'refund', 'partial', 'sandbox', 'transaction_only', 'mismatch'] as $n => $payment) {
-        $seed(16 + $n, $payment, 1, 'Anna', 0, 'guest', $payment);
+    foreach ([3, 6, 7, 4, 10] as $n => $state) {
+        $seed(16 + $n, 'inactive' . $n, 1, 'Anna', 0, 'guest', $state);
     }
+    $seed(21, '', 1);
+    $seed(22, 'checked-in', 1, 'Anna', 0, 'guest', 1, 9);
     foreach ([3, 4, 5, 7, 8] as $n => $event) {
         $seed(23 + $n, 'event' . $event, $event);
     }
-    $seed(28, 'cancelled-ticket', 1, 'Anna', 0, 'guest', 'paid', 6);
-    $db->setQuery("INSERT INTO #__dpcalendar_tickets (booking_id,event_id,uid,user_id,price,state)
-        VALUES (1,2,'second',0,12,1), (1,1,'invalid',0,12,7)")->execute();
+    $seed(28, 'cancelled-ticket', 1, 'Anna', 0, 'guest', 1, 6);
+    $db->setQuery("INSERT INTO #__dpcalendar_tickets (booking_id,event_id,uid,user_id,state)
+        VALUES (1,2,'second',0,1), (1,1,'invalid',0,7)")->execute();
     $selection = new Recipients($db);
     $ids = Campaign::eventIds($dry);
     $result = $selection->collect($ids, $now);
-    check($result['counts'] === ['eligible' => 9, 'approved' => 0, 'missing' => 9, 'revoked' => 0,
-        'unsubscribed' => 0, 'ambiguous' => 1, 'invalid_address' => 1, 'invalid_ticket_or_event' => 5,
-        'unpaid' => 2, 'refunded' => 2, 'test' => 1, 'unclear_payment' => 2], 'Selection ' . json_encode($result['counts']));
+    check($result['counts'] === ['eligible' => 9, 'ambiguous' => 1, 'empty_address' => 1, 'invalid_address' => 1,
+        'inactive_booking' => 5, 'inactive_ticket' => 3, 'invalid_ticket_or_event' => 6, 'excluded_events' => 4],
+        'Selection ' . json_encode($result['counts']));
     $buyers = $result['buyers'];
     $render = static function (string $key) use ($buyers, $templates): array {
         $buyer = $buyers[$key . '@example.invalid'];
@@ -636,74 +635,58 @@ try {
     check($render('nameless')['subject'] === 'Frohes neues Jahr!' && str_contains($render('nameless')['text'], 'Ganztägig'), 'No name');
     check(str_contains($render('special')['html'], 'Änne &amp; &lt;Test&gt;')
         && str_contains($render('special')['text'], 'Änne & <Test>'), 'Escaping');
-    $simulated = $selection->collect($ids, $now, ['account@example.invalid' => 'approved',
-        'mixed@example.invalid' => 'revoked', 'guest@example.invalid' => 'unsubscribed']);
-    check($simulated['counts']['approved'] === 1 && $simulated['counts']['revoked'] === 1
-        && $simulated['counts']['unsubscribed'] === 1 && $simulated['counts']['missing'] === 6, 'Consent counts');
-    $decisions = ['account@example.invalid' => 'approved', 'guest@example.invalid' => 'unsubscribed',
-        'mixed@example.invalid' => 'revoked', 'conflict@example.invalid' => 'approved', 'special@example.invalid' => true];
-    $approved = $selection->collectApproved($ids, $now, $decisions);
-    check(array_keys($approved['buyers']) === ['account@example.invalid']
-        && $approved['counts'] === $simulated['counts'], 'Only a valid and unambiguous approval passes');
-    check($selection->collectApproved($ids, $now, [])['buyers'] === [], 'Missing approvals block all recipients');
-    $decisions['account@example.invalid'] = 'revoked';
-    check($selection->collectApproved($ids, $now, $decisions)['buyers'] === [], 'Revocation removes the buyer');
-    foreach ([['approved', 'revoked'], 'APPROVED', true, null] as $conflict) {
-        check(!$selection->collectApproved($ids, $now, ['account@example.invalid' => $conflict])['buyers'],
-            'Conflicting or malformed consent');
-    }
-    $guest = ['guest@example.invalid' => 'approved'];
-    $guestSelection = $selection->collectApproved($ids, $now, $guest);
-    check(array_keys($guestSelection['buyers']) === array_keys($guest)
-        && array_column($guestSelection['buyers']['guest@example.invalid']['events'], 'id') === [1, 2],
-        'One buyer with repeated purchases, duplicate tickets and chronological events');
-    check(!$selection->collectApproved($ids, $now, ['holder@example.invalid' => 'approved'])['buyers'],
-        'A ticket holder cannot approve on behalf of a buyer');
-    $db->setQuery("UPDATE #__dpcalendar_bookings SET email='guest@example.invalid' WHERE id IN (16,18,20,21,26,27)")->execute();
-    $db->setQuery('UPDATE #__dpcalendar_tickets SET event_id=6 WHERE booking_id IN (16,18,20,21)')->execute();
-    check($selection->collectApproved($ids, $now, $guest) == $guestSelection,
-        'Unpaid, refunded, sandbox, unproven, invalid and unselected dates are excluded even for an approved buyer');
+    check(array_column($buyers['guest@example.invalid']['events'], 'ticketCount') === [2, 2]
+        && !isset($buyers['holder@example.invalid'], $buyers['conflict@example.invalid']), 'Distinct active tickets and buyer identity');
+    check(array_column($buyers['mixed@example.invalid']['events'], 'account') === [true, false]
+        && array_column($buyers['mixed@example.invalid']['events'], 'guest') === [false, true], 'Service hints per event');
+    $db->setQuery("UPDATE #__dpcalendar_bookings SET raw_data='changed', payment_provider='other', price=0 WHERE id=4")->execute();
+    $db->setQuery("UPDATE #__copymypage_ticket_carts SET payment_provider='other',native_payment_phase=5,
+        terms_snapshot=JSON_SET(terms_snapshot,'$.provider',JSON_OBJECT('total',99)) WHERE booking_id=4")->execute();
+    check($selection->collect($ids, $now) == $result, 'Account binding does not depend on unrelated fields');
+    $db->setQuery("UPDATE #__dpcalendar_bookings SET email='guest@example.invalid' WHERE id IN (16,18,20,26,27)")->execute();
+    $db->setQuery('UPDATE #__dpcalendar_tickets SET event_id=6 WHERE booking_id IN (16,18,20)')->execute();
+    check($selection->collect($ids, $now)['buyers'] == $buyers, 'Inactive bookings and unselected dates cannot add a card');
     foreach (["catid='203'", "catid='204'", "catid='999'", "catid='202x'", "access=2", "access_content=-1",
-        "state=0", "publish_up='2027-01-02 00:00:00'", "publish_down='2026-12-31 00:00:00'", "original_id=-1"] as $change) {
+        "state=0", "publish_up='2027-01-17 00:00:00'", "publish_down='2026-12-31 00:00:00'", "original_id=-1"] as $change) {
         $db->setQuery("UPDATE #__dpcalendar_events SET $change WHERE id=2")->execute();
-        check(!$selection->collectApproved([2], $now, $guest)['buyers']
+        check(!$selection->collect([2], $now)['buyers']
             && !$selection->sampleEvents([2], $now), 'Booked event visibility ' . $change);
         $db->setQuery("UPDATE #__dpcalendar_events SET catid='202',access=1,access_content=1,state=1,
             publish_up=NULL,publish_down=NULL,original_id=0 WHERE id=2")->execute();
     }
     foreach (['access=2', 'published=0'] as $change) {
         $db->setQuery("UPDATE #__categories SET $change WHERE id=201")->execute();
-        check(!$selection->collectApproved($ids, $now, $guest)['buyers'], 'Restricted parent calendar ' . $change);
+        check(!$selection->collect($ids, $now)['buyers'], 'Restricted parent calendar ' . $change);
         $db->setQuery('UPDATE #__categories SET access=1,published=1 WHERE id=201')->execute();
     }
     $early = new DateTimeImmutable('2026-12-29 12:00:00 UTC');
     $inspection = Campaign::buyerPreflight($dry, $early, $db);
-    check($inspection['window'] === 'early' && $inspection['selection_only'] === true
-        && $inspection['consent_source'] === 'unconfigured' && $inspection['eligible'] === 10
-        && $inspection['approved'] === 0 && $inspection['planned'] === 0
-        && $inspection['missing'] === $inspection['eligible']
+    check($inspection['schedule']['2027-01-16']['exclusions'] == [
+        'ambiguous' => 1, 'invalid_address' => 1, 'inactive_booking' => 2, 'empty_address' => 1, 'inactive_ticket' => 3,
+    ], 'Exclusion reasons by day');
+    check($inspection['selection_only'] === true && $inspection['eligible'] === 10
+        && $inspection['totals']['reminders'] === 9 && $inspection['totals']['cards'] === 11
         && !isset($inspection['buyers']) && !str_contains(json_encode($inspection, JSON_THROW_ON_ERROR), '@'),
-        'Anonymous buyer inspection before the delivery window');
-    check(Campaign::run($dry, $early, $db) === ['mode' => 'dry_run', 'window' => 'early'], 'Regular time gate');
-    $forged = array_replace($dry, ['test_source' => 'sample', 'booking_ids' => '1', 'consent_source' => 'approved',
-        'approved' => 1, 'planned' => 1, 'decisions' => $guest, 'recipient' => 'holder@example.invalid']);
-    check(Campaign::buyerPreflight($forged, $early, $db) === $inspection, 'Task parameters cannot supply consent');
+        'Anonymous forecast before first due date');
+    $forged = array_replace($dry, ['test_source' => 'sample', 'booking_ids' => '1', 'recipient' => 'holder@example.invalid',
+        'considered' => ['guest@example.invalid' => true], 'planned' => 1]);
+    check(Campaign::buyerPreflight($forged, $early, $db) === $inspection, 'Task parameters cannot supply recipients or history');
     $empty = Campaign::buyerPreflight(array_replace($forged, ['event_ids' => '201,202']), $early, $db);
-    check($empty['eligible'] === 0 && $empty['planned'] === 0, 'No sample fallback for public events without bookings');
-    echo "PASS explicit approvals, public calendars, buyer binding and early anonymous inspection\n";
+    check($empty['eligible'] === 0 && $empty['totals']['reminders'] === 0, 'No sample fallback for public events without bookings');
+    $empty = Campaign::buyerPreflight(array_replace($dry, ['event_ids' => '']), $early, $db);
+    check($empty['schedule'] === [] && $empty['eligible'] === 0 && !$selection->sampleEvents([], $early),
+        'Empty selection never includes all dates');
     $report = Campaign::run($dry, $now, $db);
-    check($report['messages'] === 9 && $report['cards'] === 11 && $report['approved'] === 0
-        && $report['consent_source'] === 'unconfigured' && $report['planned'] === 0, 'Dry run');
-    check(Campaign::run($dry, $now, $db) === $report && Campaign::finished($report), 'Repeatable dry run');
-    echo 'PASS recipients ', json_encode($report), "\n";
+    check($report['totals']['reminders'] === 9 && $report['totals']['cards'] === 11
+        && Campaign::run($dry, $now, $db) === $report, 'Repeatable dry run');
+    echo "PASS active buyers, calendar, account binding and anonymous forecast\n";
     $before = $db->setQuery('SELECT COUNT(*) FROM #__dpcalendar_bookings')->loadResult();
     $db->setQuery("UPDATE #__scheduler_tasks SET state=1, next_execution='2026-01-01 00:00:00'")->execute();
     $openTask = $scheduler->getTask(['includeCliExclusive' => false]);
     check($openTask instanceof Task, 'Dry run lock');
     check($scheduler->getTask(['id' => $data['id'], 'bypassScheduling' => true]) === null, 'Parallel start blocked');
     check($openTask->run(), 'Automatic dry run');
-    $expected = Campaign::window(new DateTimeImmutable('now')) === 'early' ? 1 : 0;
-    check((int) $db->setQuery('SELECT state FROM #__scheduler_tasks')->loadResult() === $expected, 'Completion state');
+    check((int) $db->setQuery('SELECT state FROM #__scheduler_tasks')->loadResult() === 1, 'Dry run keeps the schedule');
     check($before === $db->setQuery('SELECT COUNT(*) FROM #__dpcalendar_bookings')->loadResult(), 'No booking changes');
     echo "PASS Joomla locking and task state\n";
 
@@ -794,54 +777,18 @@ try {
         && $countRuns() === 0 && $mailRequests === 0, 'No state change, reservation, mail or buyer data mutation');
     echo 'PASS disabled scheduler, permissions, no mail or reservation ', $output, "\n";
 
-    // Model only. A durable claim precedes the simulated delivery. An unresolved claim stays blocked.
-    $connection->query("CREATE TABLE {$prefix}simulation (campaign varchar(50), address varchar(100),
-        status varchar(12), PRIMARY KEY(campaign,address)) ENGINE=InnoDB");
-    $tables[] = 'simulation';
-    $other = new mysqli($config->host, $config->user, $config->password, $config->db);
-    $claim = static function (mysqli $db, string $address) use ($prefix): bool {
-        $statement = $db->prepare("INSERT IGNORE INTO {$prefix}simulation VALUES (?, ?, 'unknown')");
-        $statement->execute([Campaign::ID, $address]);
-        return $statement->affected_rows === 1;
-    };
-    $addresses = array_keys($buyers);
-    check($claim($connection, $addresses[0]) && !$claim($other, $addresses[0]), 'Competing claims');
-    $simulatedDeliveries = 0;
-    $passes = 0;
-    do {
-        $processed = 0;
-        ++$passes;
-        foreach ($addresses as $address) {
-            if (!$claim($other, $address)) {
-                continue;
-            }
-            $statement = $other->prepare("UPDATE {$prefix}simulation SET status='done' WHERE campaign=? AND address=?");
-            $statement->execute([Campaign::ID, $address]);
-            ++$simulatedDeliveries;
-            if (++$processed === 3) {
-                break;
-            }
-        }
-        check($passes <= 4, 'Batch did not terminate');
-        check(Campaign::finished(['window' => 'open', 'complete' => $processed === 0]) === ($processed === 0),
-            'Finish only after complete processing');
-    } while ($processed > 0);
-    check($simulatedDeliveries === 8 && $passes === 4, 'Batches and unknown status');
-    foreach ($addresses as $address) {
-        check(!$claim($connection, $address), 'Restart must not deliver twice');
-    }
-    check((int) $connection->query("SELECT COUNT(*) FROM {$prefix}simulation WHERE status='unknown'")->fetch_row()[0] === 1,
-        'Unresolved status stays blocked');
-    $other->close();
-    echo "PASS simulated batches, parallel claims and restart\n";
-
     // Exercise a page boundary with a repeated address spanning two pages.
     for ($i = 29; $i <= 104; ++$i) {
         $seed($i, 'page' . $i, 1);
     }
     $seed(105, 'guest', 2);
+    $seed(106, 'page29', 1, 'Different');
+    $seed(107, 'mixed', 1, 'Max');
     $paged = $selection->collect($ids, $now);
-    check($paged['counts']['eligible'] === 85 && count($paged['buyers']['guest@example.invalid']['events']) === 2, 'Pagination');
+    check($paged['counts']['eligible'] === 84 && $paged['counts']['ambiguous'] === 2
+        && array_column($paged['buyers']['guest@example.invalid']['events'], 'ticketCount') === [2, 3]
+        && $paged['buyers']['mixed@example.invalid']['events'][0]['account']
+        && $paged['buyers']['mixed@example.invalid']['events'][0]['guest'], 'Pagination, identity and mixed hints');
     echo "PASS pagination\n";
     if ($approvalHome !== null) {
         check(mkdir(JPATH_ROOT . '/images'), 'Synthetic images directory');
@@ -883,19 +830,19 @@ try {
     $setEvent(4, 'Past', '2026-12-24 18:30:00', []);
     $setEvent(1, 'Gleicher Titel', '2027-01-23 18:30:00', ['image_intro' => $red, 'image_intro_alt' => 'Rot "A" & B']);
     $setEvent(2, 'Gleicher Titel', '2027-01-31 13:00:00', ['image_intro' => $bad, 'image_full' => $blue, 'image_full_alt' => 'Blau']);
-    $seed(110, 'sandbox', 2, 'Test', 0, 'guest', 'sandbox_valid');
-    $seed(111, 'sandbox', 1, 'Test', 0, 'guest', 'sandbox_valid');
-    $seed(112, 'sandbox', 1, 'Test', 0, 'guest', 'sandbox_valid');
-    $seed(113, 'sandbox', 3, 'Test', 0, 'guest', 'sandbox_valid');
-    $seed(114, 'sandbox', 4, 'Test', 0, 'guest', 'sandbox_valid');
-    $seed(115, 'other', 1, 'Max', 0, 'guest', 'sandbox_valid');
-    $seed(116, 'mixed', 1, 'Max', 12, 'authenticated', 'sandbox_valid');
-    $seed(117, 'mixed', 2, 'Max', 0, 'guest', 'sandbox_valid');
-    $seed(118, 'registration', 2, 'Alex', 13, 'checkout-registration', 'sandbox_valid');
-    $seed(119, 'sandbox', 6, 'Test', 0, 'guest', 'sandbox_valid');
-    $seed(120, 'sandbox', 1, 'Test', 0, 'guest', 'sandbox_valid', 6);
-    $db->setQuery("INSERT INTO #__dpcalendar_tickets (booking_id,event_id,uid,user_id,price,state)
-        VALUES (111,1,'extra',0,12,1)")->execute();
+    $seed(110, 'testbuyer', 2, 'Test', 0, 'guest');
+    $seed(111, 'testbuyer', 1, 'Test', 0, 'guest');
+    $seed(112, 'testbuyer', 1, 'Test', 0, 'guest');
+    $seed(113, 'testbuyer', 3, 'Test', 0, 'guest');
+    $seed(114, 'testbuyer', 4, 'Test', 0, 'guest');
+    $seed(115, 'other', 1, 'Max', 0, 'guest');
+    $seed(116, 'mixed', 1, 'Max', 12, 'authenticated');
+    $seed(117, 'mixed', 2, 'Max', 0, 'guest');
+    $seed(118, 'registration', 2, 'Alex', 13, 'checkout-registration');
+    $seed(119, 'testbuyer', 6, 'Test', 0, 'guest');
+    $seed(120, 'testbuyer', 1, 'Test', 0, 'guest', 1, 6);
+    $db->setQuery("INSERT INTO #__dpcalendar_tickets (booking_id,event_id,uid,user_id,state)
+        VALUES (111,1,'extra',0,1)")->execute();
 
     $test = array_replace($dry, ['mode' => 'test_send', 'booking_ids' => '110, 111, 112, 113, 114, 120',
         'event_ids' => '1,2,3,4,6,8', 'test_start' => '2026-12-25 16:00', 'test_end' => '2026-12-25 17:00',
@@ -907,7 +854,7 @@ try {
         && $preflight['intro'] === 1 && $preflight['full'] === 1 && $preflight['invalid_ticket_or_event'] === 3,
         'Test preflight ' . json_encode($preflight));
     check($countRuns() === 0, 'Preflight writes no reservation');
-    $testBuyer = $selection->testSelection([1, 2, 8], [110, 111, 112], $time)['buyers']['sandbox@example.invalid'];
+    $testBuyer = $selection->testSelection([1, 2, 8], [110, 111, 112], $time)['buyers']['testbuyer@example.invalid'];
     check(array_column($testBuyer['events'], 'id') === [1, 2], 'Distinct event IDs');
     $cards = $templates->render($testBuyer['firstName'], $testBuyer['events'], true);
     check(substr_count($cards['html'], 'Gleicher Titel') === 2 && str_contains($cards['html'], 'Rot &quot;A&quot; &amp; B')
@@ -922,65 +869,21 @@ try {
     check(array_column($mixed['events'], 'account') === [true, false], 'Mixed account eligibility');
     $reg = $selection->testSelection([2], [118], $time)['buyers']['registration@example.invalid'];
     check($reg['events'][0]['account'], 'Checkout registration');
-    $day = $selection->testSelection([6], [119], $time)['buyers']['sandbox@example.invalid'];
+    $day = $selection->testSelection([6], [119], $time)['buyers']['testbuyer@example.invalid'];
     check(str_contains($templates->render('Test', $day['events'])['text'], 'Ganztägig'), 'All-day event');
-    foreach (['1', '16', '17', '18', '19', '20', '21', '22', '110, 115', '110, 1', '999', '113', '114', '120'] as $idsRejected) {
+    foreach (['16', '17', '18', '19', '20', '21', '22', '110, 115', '110, 1', '999', '113', '114', '120'] as $idsRejected) {
         check($runner->preflight(array_replace($test, ['booking_ids' => $idsRejected]), $time)['planned'] === 0,
             'Rejected selection ' . $idsRejected);
     }
     $setEvent(1, 'Eröffnungssitzung', '2027-01-23 18:30:00', ['image_intro' => 'https://example.invalid/image.jpg']);
-    $without = $selection->testSelection([1], [111], $time)['buyers']['sandbox@example.invalid'];
+    $without = $selection->testSelection([1], [111], $time)['buyers']['testbuyer@example.invalid'];
     $textOnly = $templates->render('Test', $without['events'], true);
     check(!str_contains($textOnly['html'], 'class="event-photo"') && count($textOnly['parts']) === 3, 'No sample substitution');
     $setEvent(1, 'Gleicher Titel', '2027-01-23 18:30:00', ['image_intro' => $blue]);
-    $shared = $selection->testSelection([1, 2], [110, 111], $time)['buyers']['sandbox@example.invalid'];
+    $shared = $selection->testSelection([1, 2], [110, 111], $time)['buyers']['testbuyer@example.invalid'];
     $duplicate = $templates->render('Test', $shared['events'], true);
     check(count($duplicate['parts']) === 4 && substr_count($duplicate['html'], 'cid:' . hash('sha256', $full['bytes'])) === 2, 'Image deduplication');
-    echo "PASS selected sandbox purchases, images, dates and dashboard\n";
-    $proofRow = $db->setQuery('SELECT raw_data FROM #__dpcalendar_bookings WHERE id=110')->loadResult();
-    $proof = json_decode($proofRow, true, 512, JSON_THROW_ON_ERROR);
-    $brokenProofs = [];
-    foreach (['status', 'invoice', 'capture', 'currency', 'gross', 'refund', 'environment', 'order', 'description'] as $fault) {
-        $copy = $proof;
-        $unit = &$copy['purchase_units'][0];
-        $capture = &$unit['payments']['captures'][0];
-        match ($fault) {
-            'status' => $copy['status'] = 'APPROVED',
-            'invoice' => $capture['invoice_id'] = 'invalid',
-            'capture' => $capture['id'] = 'other',
-            'currency' => $capture['amount']['currency_code'] = 'USD',
-            'gross' => $capture['seller_receivable_breakdown']['gross_amount']['value'] = '13.00',
-            'refund' => $unit['payments']['refunds'] = [['status' => 'COMPLETED']],
-            'environment' => $capture['links'][] = ['href' => 'https://api-m.paypal.com/v2/payments/captures/cap110'],
-            'order' => $copy['id'] = '',
-            'description' => $unit['description'] = '[111] Fixture',
-        };
-        unset($capture, $unit);
-        $brokenProofs[$fault] = json_encode($copy, JSON_THROW_ON_ERROR);
-    }
-    foreach ($brokenProofs as $fault => $raw) {
-        $db->setQuery('UPDATE #__dpcalendar_bookings SET raw_data=' . $db->quote($raw) . ' WHERE id=110')->execute();
-        check($runner->preflight($test, $time)['planned'] === 0, 'Contradictory sandbox proof ' . $fault);
-    }
-    $db->setQuery('UPDATE #__dpcalendar_bookings SET raw_data=' . $db->quote($proofRow) . ' WHERE id=110')->execute();
-    foreach (['invoice', 'capture', 'description'] as $index => $fault) {
-        $id = 121 + $index;
-        $seed($id, 'unclear' . $id, 1, 'Test', 0, 'guest', 'sandbox_valid');
-        $raw = $db->setQuery("SELECT raw_data FROM #__dpcalendar_bookings WHERE id=$id")->loadResult();
-        $invalid = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
-        $unit = &$invalid['purchase_units'][0];
-        match ($fault) {
-            'invoice' => $unit['payments']['captures'][0]['invoice_id'] = 'mismatch',
-            'capture' => $unit['payments']['captures'][0]['id'] = 'mismatch',
-            'description' => $unit['description'] = '[999] Fixture',
-        };
-        unset($unit);
-        $db->setQuery('UPDATE #__dpcalendar_bookings SET raw_data=' . $db->quote(json_encode($invalid, JSON_THROW_ON_ERROR))
-            . " WHERE id=$id")->execute();
-        $rejected = $runner->preflight(array_replace($test, ['booking_ids' => (string) $id]), $time);
-        check($rejected['planned'] === 0 && $rejected['unclear_payment'] === 1, 'Unresolved sandbox payment ' . $fault);
-    }
-    echo "PASS three unresolved synthetic sandbox cases\n";
+    echo "PASS selected test bookings, images, dates and dashboard\n";
     $route = ['option' => 'com_ajax', 'plugin' => 'RunSchedulerWebcron', 'group' => 'system', 'format' => 'json'];
     $server = ['HTTP_HOST' => 'test.copymypage.de', 'SERVER_NAME' => 'test.copymypage.de',
         'REQUEST_METHOD' => 'POST', 'HTTPS' => 'on', 'SCRIPT_NAME' => '/index.php'];
@@ -999,10 +902,13 @@ try {
         'run_id' => $test['test_run_id'], 'recipient' => $address];
     $private['signature'] = hash_hmac('sha256', json_encode([...array_values($private), Campaign::serialize($test)],
         JSON_THROW_ON_ERROR), 'fixture207');
+    check(TestApproval::verify($private, $root, 'fixture207', $data['id'], $test) === null, 'Legacy approval is invalid');
+    $private['signature'] = TestApproval::signature($root, 'fixture207', $data['id'], $test, $address);
     check(TestApproval::verify($private, $root, 'fixture207', $data['id'], $test) === $address, 'Test approval');
     check(TestApproval::verify($private, $dev, 'fixture207', $data['id'], $test) === null
         && TestApproval::verify($private, $root, 'other', $data['id'], $test) === null
         && TestApproval::verify($private, $root, 'fixture207', $data['id'] + 1, $test) === null
+        && TestApproval::verify($private, $root, 'fixture207', $data['id'], array_replace($test, ['lead_days' => 25])) === null
         && TestApproval::verify($private, $root, 'fixture207', $data['id'], array_replace($test, ['booking_ids' => '110'])) === null,
         'Approval bound to site, installation, task and parameters');
     foreach (['bad', 'two@example.invalid,other@example.invalid', $address . "\r\nBcc: other@example.invalid"] as $badAddress) {
@@ -1156,7 +1062,7 @@ try {
     $mime = $smtp->messages[0];
     check(str_contains($mime, 'To: ' . $address) && str_contains($mime, 'Subject: [TEST] ')
         && !preg_match('/^(?:Cc|Bcc):/mi', $mime)
-        && !str_contains($mime, 'sandbox@example.invalid') && !str_contains($mime, 'holder@example.invalid')
+        && !str_contains($mime, 'testbuyer@example.invalid') && !str_contains($mime, 'holder@example.invalid')
         && str_contains($mime, 'multipart/alternative') && str_contains($mime, 'multipart/related')
         && !str_contains($mime, 'Content-Disposition: attachment'), 'MIME envelope and alternatives');
     $parts = [];
@@ -1276,19 +1182,17 @@ try {
         }
     }
     $fcvId = 500;
-    $fcvDecisions = $fcvExpected = [];
+    $fcvExpected = [];
     foreach ($fcvGroups as $i => $bundle) {
         $local = 'shape' . $i;
         $mailKey = $local . '@example.invalid';
-        $fcvDecisions[$mailKey] = 'approved';
         $fcvExpected[$mailKey] = array_values(array_unique(array_merge(...$bundle)));
         sort($fcvExpected[$mailKey], SORT_NUMERIC);
         foreach ($bundle as $terms) {
             $seed(++$fcvId, $local, $terms[0]);
             if (count($terms) === 2) {
-                $db->setQuery("UPDATE #__dpcalendar_tickets SET price=6 WHERE booking_id=$fcvId")->execute();
-                $db->setQuery("INSERT INTO #__dpcalendar_tickets (booking_id,event_id,uid,user_id,price,state,email)
-                    VALUES ($fcvId,$terms[1],'second$fcvId',0,6,1,'holder@example.invalid')")->execute();
+                $db->setQuery("INSERT INTO #__dpcalendar_tickets (booking_id,event_id,uid,user_id,state,email)
+                    VALUES ($fcvId,$terms[1],'second$fcvId',0,1,'holder@example.invalid')")->execute();
                 $db->setQuery("UPDATE #__copymypage_ticket_carts SET terms_snapshot=JSON_SET(terms_snapshot,
                     '$.eventIds',JSON_ARRAY($terms[0],$terms[1])) WHERE booking_id=$fcvId")->execute();
             }
@@ -1306,7 +1210,7 @@ try {
         'Synthetic distribution of bookings, buyers and dates');
     $fcvSelect = new Recipients($db);
     $fcvDry = array_replace($dry, ['mode' => 'dry_run', 'event_ids' => implode(',', $fcvIds)]);
-    $fcvOk = $fcvSelect->collectApproved($fcvIds, $now, $fcvDecisions);
+    $fcvOk = $fcvSelect->collect($fcvIds, $early);
     check($fcvId === 546 && count($fcvOk['buyers']) === 37, 'Synthetic control: 46 bookings, 37 addresses');
     $fcvCards = 0;
     foreach ($fcvExpected as $key => $wanted) {
@@ -1315,130 +1219,112 @@ try {
         $fcvCards += count($actualIds);
     }
     check($fcvCards === 47, 'Synthetic control: 47 unique cards');
-    $fcvReport = Campaign::buyerPreflight($fcvDry, $now, $db);
-    check($fcvReport['eligible'] === 37 && $fcvReport['missing'] === 37 && $fcvReport['unclear_payment'] === 0
-        && $fcvReport['consent_source'] === 'unconfigured' && $fcvReport['planned'] === 0 && $fcvReport['selection_only'] === true,
-        'No implicit consent from a matching synthetic receipt');
-    echo 'PASS FCV synthetic 46/37/47 control ', json_encode($fcvReport, JSON_THROW_ON_ERROR), "\n";
-    // Each variant starts from the same untouched fixture payments. The links are data only.
-    $fcvRows = $db->setQuery('SELECT id,price,transaction_id,raw_data FROM #__dpcalendar_bookings'
-        . ' WHERE id BETWEEN 501 AND 546 ORDER BY id')->loadAssocList('id');
-    check(count($fcvRows) === 46 && $fcvRows[501]['transaction_id'] === 'cap501'
-        && $fcvRows[503]['transaction_id'] === 'cap503' && $fcvRows[501]['price'] === $fcvRows[503]['price'],
-        'Two different payments of the same amount');
-    $fcvRunsBefore = $countRuns();
-    $fcvPatterns = [
-        // Host, intent present, invoice number present, expected payment exclusions.
-        'control' => ['api-m.paypal.com', true, true, 0],
-        'host' => ['api.paypal.com', true, true, 46],
-        'no_intent' => ['api-m.paypal.com', false, true, 46],
-        'no_invoice' => ['api-m.paypal.com', true, false, 46],
-        'both_missing' => ['api-m.paypal.com', false, false, 46],
-        'fcv_shape' => ['api.paypal.com', false, false, 46],
-        'swapped_pair' => ['api.paypal.com', false, false, 46],
-        'swapped_receipt' => ['api-m.paypal.com', true, true, 2],
-        'swapped_with_invoice' => ['api-m.paypal.com', true, true, 2],
-        'reused_payment' => ['api-m.paypal.com', true, true, 1],
-        'wrong_currency' => ['api-m.paypal.com', true, true, 1],
-        'wrong_amount' => ['api-m.paypal.com', true, true, 1],
-        'missing_capture' => ['api-m.paypal.com', true, true, 1],
-        'invalid_json' => ['api-m.paypal.com', true, true, 1],
-        'foreign_link' => ['example.invalid', true, true, 46],
+    $expectedSchedule = [
+        '2027-01-16' => ['due' => 14, 'already_considered' => 0, 'reminders' => 14, 'cards' => 21, 'exclusions' => []],
+        '2027-01-23' => ['due' => 11, 'already_considered' => 3, 'reminders' => 8, 'cards' => 10, 'exclusions' => []],
+        '2027-01-24' => ['due' => 14, 'already_considered' => 3, 'reminders' => 11, 'cards' => 12, 'exclusions' => []],
+        '2027-01-30' => ['due' => 8, 'already_considered' => 4, 'reminders' => 4, 'cards' => 4, 'exclusions' => []],
     ];
-    $db->transactionStart();
-    try {
-        foreach ($fcvPatterns as $label => [$host, $keepIntent, $keepInvoice, $excluded]) {
-            $swap = in_array($label, ['swapped_pair', 'swapped_receipt', 'swapped_with_invoice'], true);
-            if ($swap) {
-                // Keep the two transaction keys distinct during a swap.
-                $db->setQuery("UPDATE #__dpcalendar_bookings SET transaction_id=CONCAT('tmpfcv',id) WHERE id IN (501,503)")->execute();
-            }
-            foreach ($fcvRows as $row) {
-                $bid = (int) $row['id'];
-                $origin = $swap ? ([501 => 503, 503 => 501][$bid] ?? $bid) : $bid;
-                if ($label === 'reused_payment' && $bid === 503) {
-                    $origin = 501;
-                }
-                $receipt = json_decode($fcvRows[$origin]['raw_data'], true, 512, JSON_THROW_ON_ERROR);
-                $captureId = $fcvRows[$origin]['transaction_id'];
-                $orderId = 'synthetic-order-' . $origin;
-                $receipt['id'] = $orderId;
-                if (!$keepIntent) {
-                    unset($receipt['intent']);
-                }
-                if (!$keepInvoice) {
-                    unset($receipt['purchase_units'][0]['invoice_number']);
-                }
-                $capture = &$receipt['purchase_units'][0]['payments']['captures'][0];
-                $capture['links'] = [
-                    ['rel' => 'self', 'href' => "https://$host/v2/payments/captures/$captureId", 'method' => 'GET'],
-                    ['rel' => 'up', 'href' => "https://$host/v2/checkout/orders/$orderId", 'method' => 'GET'],
-                ];
-                if ($label === 'wrong_currency' && $bid === 503) {
-                    $capture['amount']['currency_code'] = 'USD';
-                }
-                if ($label === 'wrong_amount' && $bid === 503) {
-                    $capture['amount']['value'] = '11.00';
-                }
-                $storedId = $label === 'swapped_receipt' ? $row['transaction_id'] : $captureId;
-                if ($swap && $origin !== $bid) {
-                    check(($capture['id'] === $storedId) === ($label !== 'swapped_receipt'), 'Capture binding ' . $label);
-                }
-                unset($capture);
-                if ($label === 'missing_capture' && $bid === 503) {
-                    unset($receipt['purchase_units'][0]['payments']['captures']);
-                }
-                $raw = $label === 'invalid_json' && $bid === 503 ? '{' : json_encode($receipt, JSON_THROW_ON_ERROR);
-                $db->setQuery('UPDATE #__dpcalendar_bookings SET raw_data='
-                    . $db->quote($raw) . ', transaction_id=' . $db->quote($storedId) . ' WHERE id=' . $bid)->execute();
-            }
-            $inspection = Campaign::buyerPreflight($fcvDry, $now, $db);
-            $trial = $fcvSelect->collectApproved($fcvIds, $now, $fcvDecisions);
-            $expectedDates = $excluded === 46 ? [] : $fcvExpected;
-            if ($excluded === 2) {
-                $expectedDates['shape0@example.invalid'] = [303];
-            }
-            if ($excluded === 1 || $excluded === 2) {
-                $expectedDates['shape1@example.invalid'] = [302, 304];
-            }
-            $dates = array_map(static fn(array $buyer): array => array_column($buyer['events'], 'id'), $trial['buyers']);
-            check($dates === $expectedDates && $trial['counts']['approved'] === count($expectedDates)
-                && $trial['counts']['unclear_payment'] === $excluded, 'Synthetic recipients and dates ' . $label);
-            $cards = array_sum(array_map('count', $dates));
-            check($inspection['eligible'] === count($dates) && $inspection['missing'] === count($dates)
-                && $inspection['unclear_payment'] === $excluded && $inspection['approved'] === 0
-                && $inspection['planned'] === 0 && $inspection['selection_only'] === true
-                && $inspection['consent_source'] === 'unconfigured' && $countRuns() === $fcvRunsBefore
-                && !str_contains(json_encode($inspection, JSON_THROW_ON_ERROR), '@'), 'Private dry run ' . $label);
-            printf("FCV %s eligible=%d unclear_payment=%d cards_with_simulated_consent=%d planned=%d\n",
-                $label, $inspection['eligible'], $inspection['unclear_payment'], $cards, $inspection['planned']);
-            if ($label === 'fcv_shape') {
-                $db->setQuery('UPDATE #__scheduler_tasks SET state=0, params=' . $db->quote(Campaign::serialize($fcvDry)))->execute();
-                $before = $taskState();
-                $business = $snapshot();
-                Factory::$application = $admin;
-                $plugin->setApplication($admin);
-                try {
-                    $result = $manualRun($user);
-                    $expected = Campaign::buyerPreflight($fcvDry, new DateTimeImmutable('now'), $db);
-                    check($result['status'] === Joomla\Component\Scheduler\Administrator\Task\Status::OK
-                        && json_decode($result['output'], true, 512, JSON_THROW_ON_ERROR) === $expected
-                        && $expected['eligible'] === 0 && $expected['unclear_payment'] === 46
-                        && $expected['planned'] === 0 && $expected['selection_only'] === true
-                        && $expected['consent_source'] === 'unconfigured', 'Disabled scheduler with FCV shape');
-                } finally {
-                    $plugin->setApplication($app);
-                    Factory::$application = $app;
-                    $app->getSession()->set('user', $user);
-                }
-                check((int) $before['state'] === 0 && $before === $taskState() && $business === $snapshot()
-                    && $mailRequests === 0 && $countRuns() === $fcvRunsBefore, 'No handoff or reservation for FCV shape');
-                echo 'PASS FCV disabled scheduler ', json_encode($expected, JSON_THROW_ON_ERROR), "\n";
-            }
+    $expectedTotals = ['due' => 47, 'already_considered' => 10, 'reminders' => 37, 'cards' => 47];
+    $fcvRunsBefore = $countRuns();
+    $fcvMailBefore = [count($smtp->messages), count($sampleSmtp->messages)];
+    $fcvReport = Campaign::buyerPreflight($fcvDry, $early, $db);
+    check($fcvReport['eligible'] === 37 && $fcvReport['selection_only'] === true && $fcvReport['lead_days'] === 7
+        && $fcvReport['schedule'] === $expectedSchedule && $fcvReport['totals'] === $expectedTotals
+        && !str_contains(json_encode($fcvReport, JSON_THROW_ON_ERROR), '@'), 'FCV season forecast');
+    $considered = [];
+    foreach ($expectedSchedule as $date => $expectedDay) {
+        $at = new DateTimeImmutable($date . ' 10:00:00', $zone);
+        $day = Campaign::dayPlan($fcvOk['buyers'], $at, 7, $considered);
+        check(count($day['reminders']) === $expectedDay['reminders'] && $day['due'] === $expectedDay['due']
+            && $day['already_considered'] === $expectedDay['already_considered'], 'Daily counts ' . $date);
+        foreach ($day['reminders'] as $address => $reminder) {
+            $wanted = $fcvExpected[$address];
+            check(!isset($considered[$address]) && $reminder['trigger']['id'] === $wanted[0]
+                && array_column($reminder['events'], 'id') === $wanted, 'Exactly the dates of the matching buyer');
+            $considered[$address] = true;
         }
-    } finally {
-        $db->transactionRollback();
     }
+    check(count($considered) === 37, 'One reminder per buyer and season');
+    echo 'PASS FCV schedule ', json_encode($fcvReport, JSON_THROW_ON_ERROR), "\n";
+
+    foreach (['UTC', 'America/New_York', 'Asia/Tokyo'] as $serverZone) {
+        date_default_timezone_set($serverZone);
+        foreach (['09:59:59' => 0, '10:00:00' => 14, '23:59:59' => 14] as $timeOfDay => $due) {
+            $at = new DateTimeImmutable('2027-01-16 ' . $timeOfDay, $zone);
+            $plan = Campaign::dayPlan($fcvOk['buyers'], $at->setTimezone(new DateTimeZone($serverZone)), 7);
+            check($plan['due'] === $due, 'Berlin day boundary ' . $timeOfDay);
+        }
+        foreach (['2027-01-17 00:00:00', '2027-01-17 10:00:00'] as $next) {
+            check(!Campaign::dayPlan($fcvOk['buyers'], new DateTimeImmutable($next, $zone), 7)['reminders'],
+                'No catch-up on the following day');
+        }
+        check(Campaign::buyerPreflight($fcvDry, $early, $db) === $fcvReport, 'Server timezone independent forecast');
+    }
+    date_default_timezone_set('UTC');
+    $missed = Campaign::buyerPreflight($fcvDry, new DateTimeImmutable('2027-01-17 10:00', $zone), $db);
+    check(!isset($missed['schedule']['2027-01-16']) && $missed['schedule']['2027-01-23']['reminders'] === 11
+        && $missed['totals']['reminders'] === 28, 'A missed day permits only later, regularly due dates');
+    $testDates = array_replace($fcvDry, ['event_ids' => '302,303', 'lead_days' => 25]);
+    $testDays = Campaign::buyerPreflight($testDates, $early, $db)['schedule'];
+    check(array_keys($testDays) === ['2027-01-05', '2027-01-06']
+        && $testDays['2027-01-05']['reminders'] === 11 && $testDays['2027-01-06']['already_considered'] === 2,
+        'Custom lead time and next-day overlap');
+    $sameDay = ['buyer' => ['firstName' => 'A', 'events' => [
+        ['id' => 1, 'start' => new DateTimeImmutable('2027-01-23 09:00:00', $zone)],
+        ['id' => 2, 'start' => new DateTimeImmutable('2027-01-23 19:00:00', $zone)],
+    ]]];
+    $day = Campaign::dayPlan($sameDay, $now, 7);
+    check($day['due'] === 1 && $day['reminders']['buyer']['trigger']['id'] === 1
+        && array_column($day['reminders']['buyer']['events'], 'id') === [1, 2], 'One trigger per address and day');
+    $dst = ['a' => ['firstName' => 'A', 'events' => [
+        ['id' => 1, 'start' => new DateTimeImmutable('2028-03-26 00:30:00', $zone)],
+    ]]];
+    check(Campaign::dayPlan($dst, new DateTimeImmutable('2028-03-19 10:00:00', $zone), 7)['due'] === 1,
+        'Local date across a UTC day boundary');
+    $dst['a']['events'][0]['start'] = new DateTimeImmutable('2028-04-01 19:30:00', $zone);
+    check(Campaign::dayPlan($dst, new DateTimeImmutable('2028-03-25 10:00:00', $zone), 7)['due'] === 1,
+        'Calendar days across Berlin daylight saving time');
+
+    // Changing unrelated fixture columns must never affect the selection or the account hint.
+    $db->setQuery("UPDATE #__dpcalendar_bookings SET raw_data='not-json', transaction_id='different',
+        payment_provider='unknown', price=0, currency='XXX' WHERE id BETWEEN 501 AND 546")->execute();
+    check($fcvSelect->collect($fcvIds, $early) == $fcvOk && Campaign::buyerPreflight($fcvDry, $early, $db) === $fcvReport,
+        'Identical cards and forecast with different unrelated fields');
+    $db->setQuery('UPDATE #__scheduler_tasks SET state=0, params=' . $db->quote(Campaign::serialize($fcvDry)))->execute();
+    $before = $taskState();
+    $business = $snapshot();
+    Factory::$application = $admin;
+    $plugin->setApplication($admin);
+    try {
+        $result = $manualRun($user);
+        $actual = json_decode($result['output'], true, 512, JSON_THROW_ON_ERROR);
+        $expected = Campaign::buyerPreflight($fcvDry, new DateTimeImmutable('now'), $db);
+        check($result['status'] === Joomla\Component\Scheduler\Administrator\Task\Status::OK
+            && $actual === $expected && !preg_match('/@|shape\d|fixture-|holder|Anna|booking_id|event_id|ticket_id/', $result['output']),
+            'Disabled scheduler delivers only the anonymous season forecast');
+    } finally {
+        $plugin->setApplication($app);
+        Factory::$application = $app;
+        $app->getSession()->set('user', $user);
+    }
+    check((int) $before['state'] === 0 && $before === $taskState() && $business === $snapshot()
+        && $mailRequests === 0 && $countRuns() === $fcvRunsBefore && $db->paymentReads === 0
+        && $fcvMailBefore === [count($smtp->messages), count($sampleSmtp->messages)],
+        'Forecast writes no business data, mail or reservations and never queries payment fields');
+    echo 'PASS FCV disabled scheduler ', json_encode($actual, JSON_THROW_ON_ERROR), "\n";
+
+    $seed(547, 'late', 301);
+    $seed(548, 'late', 304);
+    $seed(549, 'shape0', 304);
+    $lateBuyers = $fcvSelect->collect($fcvIds, new DateTimeImmutable('2027-01-17 10:00:00', $zone))['buyers'];
+    $run = Campaign::dayPlan($lateBuyers, new DateTimeImmutable('2027-01-17 10:00:00', $zone), 7);
+    check(!$run['reminders'], 'A short-notice booking cannot trigger a late reminder');
+    $run = Campaign::dayPlan($lateBuyers, new DateTimeImmutable('2027-01-30 10:00:00', $zone), 7, $considered);
+    check(array_keys($run['reminders']) === ['late@example.invalid']
+        && array_column($run['reminders']['late@example.invalid']['events'], 'id') === [304]
+        && !isset($run['reminders']['shape0@example.invalid']), 'Later regular date and existing season history');
+    echo "PASS Berlin day boundaries, missed days, short-notice bookings and season history\n";
     echo 'PASS all checks ', $GLOBALS['checks'], "\n";
 } finally {
     foreach ($tables as $table) {

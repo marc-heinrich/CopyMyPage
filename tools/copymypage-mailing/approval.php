@@ -94,7 +94,6 @@ function openInstallation(string $joomla): Command
         'plugins/task/copymypage/src/Mailing/Recipients.php', 'plugins/task/copymypage/src/Mailing/TestApproval.php',
         'plugins/task/copymypage/src/Mailing/TestRun.php', 'plugins/task/copymypage/src/Mailing/Templates.php',
         'plugins/task/copymypage/src/Mailing/EventImages.php', 'plugins/task/copymypage/src/Mailing/TestMailer.php',
-        'components/com_copymypage/src/Service/NativePayPalProviderRegistry.php',
         'components/com_copymypage/src/Helper/Helpers/ImageHelper.php'] as $path) {
         if (!is_file($root . '/' . $path) || !is_readable($root . '/' . $path)) {
             throw new RuntimeException('installation_incomplete');

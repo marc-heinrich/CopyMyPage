@@ -255,8 +255,8 @@ function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $tim
         $setParams(array_replace($test, ['mode' => 'test_preflight']));
         check($create() === 1 && $status()['mode'] === 'test_preflight' && $status()['selection'] === 'planned=1',
             'Preflight selection without authorization');
-        $setParams(array_replace($test, ['booking_ids' => '1']));
-        check($create() === 1 && $status()['selection'] === 'rejected', 'Missing sandbox proof');
+        $setParams(array_replace($test, ['booking_ids' => '16']));
+        check($create() === 1 && $status()['selection'] === 'rejected', 'Inactive booking');
         $setParams($test);
         $expired = new Audit($db, $directory, $secret, $time->modify('+2 hours'));
         $early = new Audit($db, $directory, $secret, $time->modify('-1 hour'));
@@ -267,7 +267,7 @@ function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $tim
         check($status()['next_execution'] === 'expired' && $command->run('status', $id, '') === 0
             && str_contains(implode("\n", $output), 'außerhalb'), 'Warning for outside window');
         $update("next_execution='2026-12-25 15:10:00'");
-        echo "PASS Webcron, markers, plugin settings, schema, scheduling, window and sandbox conditions\n";
+        echo "PASS Webcron, markers, plugin settings, schema, scheduling, window and active bookings\n";
 
         foreach ([['create', '/home/public_html/test-copymypage', '0'], ['status', '/home/public_html/test-copymypage', '01'],
             ['create', '/home/public_html/test-copymypage', '1', $address], ['revoke', '/home/public_html/test-copymypage', '1', 'x'],
@@ -399,6 +399,7 @@ function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $tim
         foreach ([
             ['test_source' => 'bookings', 'booking_ids' => '110'],
             ['event_ids' => '202'],
+            ['lead_days' => 25],
             ['main' => $sample['main'] . "\n<!-- changed -->"],
             ['test_run_id' => str_repeat('f', 32)],
         ] as $change) {
@@ -441,7 +442,7 @@ function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $tim
             $db->setQuery("DELETE FROM #__copymypage_mailing_test_runs WHERE run_id='$run'")->execute();
         }
         check($count() === 0 && file_get_contents($legacy) === 'legacy fixture', 'No legacy use or reservation');
-        foreach ([$secret, $key, $address, $root, $tool, $stored, $saved['signature'], $run, 'sandbox@example.invalid'] as $private) {
+        foreach ([$secret, $key, $address, $root, $tool, $stored, $saved['signature'], $run, 'testbuyer@example.invalid'] as $private) {
             check(!str_contains(implode("\n", $output), $private), 'Anonymous CLI diagnostics');
         }
         echo "PASS private prompts, exclusive creation, verification, changed parameters, revoke, used IDs and redaction\n";
