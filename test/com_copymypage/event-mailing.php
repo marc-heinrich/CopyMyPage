@@ -1256,6 +1256,189 @@ try {
     $db->sampleOnly = $db2->sampleOnly = false;
     $db2->disconnect();
     echo "PASS one sample handoff without bookings, concurrent attempt and restart\n";
+
+    // FCV #207: invented cohort with the same aggregate counts, no real buyer or payment data.
+    check($db instanceof FixtureDb && preg_match('/^cmp207_[0-9a-f]{12}_$/D', $db->getPrefix()) === 1
+        && (int) $db->setQuery('SELECT COUNT(*) FROM #__dpcalendar_bookings')->loadResult() === 0,
+        'Expected empty isolated booking fixtures after the sample');
+    $db->setQuery("INSERT INTO #__dpcalendar_events (id,catid,title,start_date,end_date,state,all_day,original_id)
+        VALUES (301,202,'A','2027-01-23 18:30:00','2027-01-23 22:30:00',1,0,0),
+        (302,202,'B','2027-01-30 18:30:00','2027-01-30 22:30:00',1,0,0),
+        (303,202,'C','2027-01-31 13:00:00','2027-01-31 17:00:00',1,0,0),
+        (304,202,'D','2027-02-06 18:30:00','2027-02-06 22:30:00',1,0,0)")->execute();
+    $fcvGroups = [
+        [[301, 302], [303]], [[301], [302, 304]], [[301], [302], [302]], [[301], [303], [303]],
+        [[301], [304]], [[302], [303]], [[302], [304]], [[303, 304]],
+    ];
+    foreach ([301 => 9, 302 => 6, 303 => 10, 304 => 4] as $eid => $singles) {
+        for ($i = 0; $i < $singles; ++$i) {
+            $fcvGroups[] = [[$eid]];
+        }
+    }
+    $fcvId = 500;
+    $fcvDecisions = $fcvExpected = [];
+    foreach ($fcvGroups as $i => $bundle) {
+        $local = 'shape' . $i;
+        $mailKey = $local . '@example.invalid';
+        $fcvDecisions[$mailKey] = 'approved';
+        $fcvExpected[$mailKey] = array_values(array_unique(array_merge(...$bundle)));
+        sort($fcvExpected[$mailKey], SORT_NUMERIC);
+        foreach ($bundle as $terms) {
+            $seed(++$fcvId, $local, $terms[0]);
+            if (count($terms) === 2) {
+                $db->setQuery("UPDATE #__dpcalendar_tickets SET price=6 WHERE booking_id=$fcvId")->execute();
+                $db->setQuery("INSERT INTO #__dpcalendar_tickets (booking_id,event_id,uid,user_id,price,state,email)
+                    VALUES ($fcvId,$terms[1],'second$fcvId',0,6,1,'holder@example.invalid')")->execute();
+                $db->setQuery("UPDATE #__copymypage_ticket_carts SET terms_snapshot=JSON_SET(terms_snapshot,
+                    '$.eventIds',JSON_ARRAY($terms[0],$terms[1])) WHERE booking_id=$fcvId")->execute();
+            }
+        }
+    }
+    $distribution = $db->setQuery('SELECT t.event_id, COUNT(DISTINCT b.id) AS bookings, COUNT(DISTINCT b.email) AS buyers
+        FROM #__dpcalendar_tickets AS t JOIN #__dpcalendar_bookings AS b ON b.id=t.booking_id
+        GROUP BY t.event_id ORDER BY t.event_id')->loadAssocList('event_id');
+    $fcvIds = [301, 302, 303, 304];
+    check(array_keys($distribution) === $fcvIds
+        && array_map('intval', array_column($distribution, 'bookings')) === [14, 12, 15, 8]
+        && array_map('intval', array_column($distribution, 'buyers')) === [14, 11, 14, 8]
+        && count(array_filter($fcvGroups, static fn(array $group): bool => count($group) > 1)) === 7
+        && count(array_filter($fcvExpected, static fn(array $events): bool => count($events) > 1)) === 8,
+        'Synthetic distribution of bookings, buyers and dates');
+    $fcvSelect = new Recipients($db);
+    $fcvDry = array_replace($dry, ['mode' => 'dry_run', 'event_ids' => implode(',', $fcvIds)]);
+    $fcvOk = $fcvSelect->collectApproved($fcvIds, $now, $fcvDecisions);
+    check($fcvId === 546 && count($fcvOk['buyers']) === 37, 'Synthetic control: 46 bookings, 37 addresses');
+    $fcvCards = 0;
+    foreach ($fcvExpected as $key => $wanted) {
+        $actualIds = array_column($fcvOk['buyers'][$key]['events'] ?? [], 'id');
+        check($actualIds === $wanted, 'Exactly the dates of the matching synthetic buyer');
+        $fcvCards += count($actualIds);
+    }
+    check($fcvCards === 47, 'Synthetic control: 47 unique cards');
+    $fcvReport = Campaign::buyerPreflight($fcvDry, $now, $db);
+    check($fcvReport['eligible'] === 37 && $fcvReport['missing'] === 37 && $fcvReport['unclear_payment'] === 0
+        && $fcvReport['consent_source'] === 'unconfigured' && $fcvReport['planned'] === 0 && $fcvReport['selection_only'] === true,
+        'No implicit consent from a matching synthetic receipt');
+    echo 'PASS FCV synthetic 46/37/47 control ', json_encode($fcvReport, JSON_THROW_ON_ERROR), "\n";
+    // Each variant starts from the same untouched fixture payments. The links are data only.
+    $fcvRows = $db->setQuery('SELECT id,price,transaction_id,raw_data FROM #__dpcalendar_bookings'
+        . ' WHERE id BETWEEN 501 AND 546 ORDER BY id')->loadAssocList('id');
+    check(count($fcvRows) === 46 && $fcvRows[501]['transaction_id'] === 'cap501'
+        && $fcvRows[503]['transaction_id'] === 'cap503' && $fcvRows[501]['price'] === $fcvRows[503]['price'],
+        'Two different payments of the same amount');
+    $fcvRunsBefore = $countRuns();
+    $fcvPatterns = [
+        // Host, intent present, invoice number present, expected payment exclusions.
+        'control' => ['api-m.paypal.com', true, true, 0],
+        'host' => ['api.paypal.com', true, true, 46],
+        'no_intent' => ['api-m.paypal.com', false, true, 46],
+        'no_invoice' => ['api-m.paypal.com', true, false, 46],
+        'both_missing' => ['api-m.paypal.com', false, false, 46],
+        'fcv_shape' => ['api.paypal.com', false, false, 46],
+        'swapped_pair' => ['api.paypal.com', false, false, 46],
+        'swapped_receipt' => ['api-m.paypal.com', true, true, 2],
+        'swapped_with_invoice' => ['api-m.paypal.com', true, true, 2],
+        'reused_payment' => ['api-m.paypal.com', true, true, 1],
+        'wrong_currency' => ['api-m.paypal.com', true, true, 1],
+        'wrong_amount' => ['api-m.paypal.com', true, true, 1],
+        'missing_capture' => ['api-m.paypal.com', true, true, 1],
+        'invalid_json' => ['api-m.paypal.com', true, true, 1],
+        'foreign_link' => ['example.invalid', true, true, 46],
+    ];
+    $db->transactionStart();
+    try {
+        foreach ($fcvPatterns as $label => [$host, $keepIntent, $keepInvoice, $excluded]) {
+            $swap = in_array($label, ['swapped_pair', 'swapped_receipt', 'swapped_with_invoice'], true);
+            if ($swap) {
+                // Keep the two transaction keys distinct during a swap.
+                $db->setQuery("UPDATE #__dpcalendar_bookings SET transaction_id=CONCAT('tmpfcv',id) WHERE id IN (501,503)")->execute();
+            }
+            foreach ($fcvRows as $row) {
+                $bid = (int) $row['id'];
+                $origin = $swap ? ([501 => 503, 503 => 501][$bid] ?? $bid) : $bid;
+                if ($label === 'reused_payment' && $bid === 503) {
+                    $origin = 501;
+                }
+                $receipt = json_decode($fcvRows[$origin]['raw_data'], true, 512, JSON_THROW_ON_ERROR);
+                $captureId = $fcvRows[$origin]['transaction_id'];
+                $orderId = 'synthetic-order-' . $origin;
+                $receipt['id'] = $orderId;
+                if (!$keepIntent) {
+                    unset($receipt['intent']);
+                }
+                if (!$keepInvoice) {
+                    unset($receipt['purchase_units'][0]['invoice_number']);
+                }
+                $capture = &$receipt['purchase_units'][0]['payments']['captures'][0];
+                $capture['links'] = [
+                    ['rel' => 'self', 'href' => "https://$host/v2/payments/captures/$captureId", 'method' => 'GET'],
+                    ['rel' => 'up', 'href' => "https://$host/v2/checkout/orders/$orderId", 'method' => 'GET'],
+                ];
+                if ($label === 'wrong_currency' && $bid === 503) {
+                    $capture['amount']['currency_code'] = 'USD';
+                }
+                if ($label === 'wrong_amount' && $bid === 503) {
+                    $capture['amount']['value'] = '11.00';
+                }
+                $storedId = $label === 'swapped_receipt' ? $row['transaction_id'] : $captureId;
+                if ($swap && $origin !== $bid) {
+                    check(($capture['id'] === $storedId) === ($label !== 'swapped_receipt'), 'Capture binding ' . $label);
+                }
+                unset($capture);
+                if ($label === 'missing_capture' && $bid === 503) {
+                    unset($receipt['purchase_units'][0]['payments']['captures']);
+                }
+                $raw = $label === 'invalid_json' && $bid === 503 ? '{' : json_encode($receipt, JSON_THROW_ON_ERROR);
+                $db->setQuery('UPDATE #__dpcalendar_bookings SET raw_data='
+                    . $db->quote($raw) . ', transaction_id=' . $db->quote($storedId) . ' WHERE id=' . $bid)->execute();
+            }
+            $inspection = Campaign::buyerPreflight($fcvDry, $now, $db);
+            $trial = $fcvSelect->collectApproved($fcvIds, $now, $fcvDecisions);
+            $expectedDates = $excluded === 46 ? [] : $fcvExpected;
+            if ($excluded === 2) {
+                $expectedDates['shape0@example.invalid'] = [303];
+            }
+            if ($excluded === 1 || $excluded === 2) {
+                $expectedDates['shape1@example.invalid'] = [302, 304];
+            }
+            $dates = array_map(static fn(array $buyer): array => array_column($buyer['events'], 'id'), $trial['buyers']);
+            check($dates === $expectedDates && $trial['counts']['approved'] === count($expectedDates)
+                && $trial['counts']['unclear_payment'] === $excluded, 'Synthetic recipients and dates ' . $label);
+            $cards = array_sum(array_map('count', $dates));
+            check($inspection['eligible'] === count($dates) && $inspection['missing'] === count($dates)
+                && $inspection['unclear_payment'] === $excluded && $inspection['approved'] === 0
+                && $inspection['planned'] === 0 && $inspection['selection_only'] === true
+                && $inspection['consent_source'] === 'unconfigured' && $countRuns() === $fcvRunsBefore
+                && !str_contains(json_encode($inspection, JSON_THROW_ON_ERROR), '@'), 'Private dry run ' . $label);
+            printf("FCV %s eligible=%d unclear_payment=%d cards_with_simulated_consent=%d planned=%d\n",
+                $label, $inspection['eligible'], $inspection['unclear_payment'], $cards, $inspection['planned']);
+            if ($label === 'fcv_shape') {
+                $db->setQuery('UPDATE #__scheduler_tasks SET state=0, params=' . $db->quote(Campaign::serialize($fcvDry)))->execute();
+                $before = $taskState();
+                $business = $snapshot();
+                Factory::$application = $admin;
+                $plugin->setApplication($admin);
+                try {
+                    $result = $manualRun($user);
+                    $expected = Campaign::buyerPreflight($fcvDry, new DateTimeImmutable('now'), $db);
+                    check($result['status'] === Joomla\Component\Scheduler\Administrator\Task\Status::OK
+                        && json_decode($result['output'], true, 512, JSON_THROW_ON_ERROR) === $expected
+                        && $expected['eligible'] === 0 && $expected['unclear_payment'] === 46
+                        && $expected['planned'] === 0 && $expected['selection_only'] === true
+                        && $expected['consent_source'] === 'unconfigured', 'Disabled scheduler with FCV shape');
+                } finally {
+                    $plugin->setApplication($app);
+                    Factory::$application = $app;
+                    $app->getSession()->set('user', $user);
+                }
+                check((int) $before['state'] === 0 && $before === $taskState() && $business === $snapshot()
+                    && $mailRequests === 0 && $countRuns() === $fcvRunsBefore, 'No handoff or reservation for FCV shape');
+                echo 'PASS FCV disabled scheduler ', json_encode($expected, JSON_THROW_ON_ERROR), "\n";
+            }
+        }
+    } finally {
+        $db->transactionRollback();
+    }
     echo 'PASS all checks ', $GLOBALS['checks'], "\n";
 } finally {
     foreach ($tables as $table) {
