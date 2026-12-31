@@ -400,7 +400,7 @@ function approval207(FixtureDb $db, int $id, array $test, DateTimeImmutable $tim
             ['test_source' => 'bookings', 'booking_ids' => '110'],
             ['event_ids' => '202'],
             ['lead_days' => 25],
-            ['main' => $sample['main'] . "\n<!-- changed -->"],
+            ['main' => $sample['main'] . "\n<p>Geänderter Text</p>"],
             ['test_run_id' => str_repeat('f', 32)],
         ] as $change) {
             $changed = array_replace($schedulerParams, $change);

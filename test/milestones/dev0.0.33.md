@@ -1,6 +1,6 @@
 # dev0.0.33 · Veranstaltungsmailing
 
-[Issue #207](https://github.com/marc-heinrich/CopyMyPage/issues/207) · Phase 1 mit synthetischer Vorschau und versandlosem Probelauf.
+[Issue #207](https://github.com/marc-heinrich/CopyMyPage/issues/207) · FCV-Terminerinnerung mit synthetischer Vorschau und versandlosem Probelauf. Die Ergebnisse der früheren Neujahrsaktion sind als historische Nachweise erhalten.
 
 ## Ausführung
 
@@ -12,16 +12,21 @@ Vor dem Lauf die Isolation nach AGENTS.md prüfen und das CLI-Profil aus [test/R
 $cmpTestDisabledIo = 'curl_exec,curl_multi_exec,fsockopen,pfsockopen,stream_socket_client,mail'
 $cmpOptions = @('-d','xdebug.mode=off','-d','zend.exception_ignore_args=1','-d','allow_url_fopen=0','-d',"disable_functions=$cmpTestDisabledIo")
 $cmpNode = 'C:\Users\User\Documents\CopyMyPage-private\tools\node-v26.15.1\node-v26.15.1-win-x64\node.exe'
-$cmpPreviews = (Resolve-Path '_local/dev0.0.33/neujahrsmailing-2027').Path
+$cmpPreviews = (Resolve-Path '_local/dev0.0.33/terminerinnerung-207').Path
 & $cmpTestPhp @cmpOptions test/com_copymypage/event-mailing.php
 & $cmpTestPhp @cmpOptions test/com_copymypage/event-mailing.php --editor
+& $cmpNode test/com_copymypage/event-mailing-browser.cjs $cmpPreviews --editor --source
 & $cmpNode test/com_copymypage/event-mailing-browser.cjs $cmpPreviews --editor
 & $cmpTestPhp @cmpOptions test/com_copymypage/event-mailing.php --roundtrip
 ```
 
-Der erste Aufruf läuft eigenständig. Die letzten drei bilden einen zusammenhängenden Test. Der Browser liest die lokal erzeugten Dateien FCV-2027-guest.html und FCV-2027-account.html und nutzt ein temporäres Edge-Profil. Der Editor-Test verwendet die drei von Joomla erzeugten Felder und die lokalen CodeMirror-Module. Nach erfolgreicher Prüfung die selbst erzeugten Dateien cmp207-editors.html, cmp207-edited.json und cmp207-cards.html im isolierten CLI-Tempverzeichnis entfernen. Bei jedem Aufruf wird Exitcode 0 erwartet. Der PHP-Lauf endet mit „PASS all checks“. Die Browserprüfung meldet 18 Layoutfälle mit Phase 2 und die drei bearbeiteten Editoren.
+Der erste Aufruf läuft eigenständig. Die folgenden vier Aufrufe bilden einen zusammenhängenden Test. Der Browser liest die synthetischen Maildateien und das Joomla-Aufgabenformular aus dem isolierten CLI-Tempverzeichnis. Der Lauf mit `--source` prüft die lesbaren Dateien. Die zweite Browserprüfung prüft die Min-Dateien und schreibt die Eingaben für `--roundtrip`. Die optionale Ergänzung `--screenshots` speichert sieben PNG-Dateien im angegebenen Ordner, sofern dort noch keine gleichnamigen Bilder vorhanden sind.
+
+Nach erfolgreicher Prüfung die selbst erzeugten Dateien `cmp207-guest.html`, `cmp207-guest.txt`, `cmp207-account.html`, `cmp207-account.txt`, `cmp207-editors.html`, `cmp207-edited.json` und `cmp207-cards.html` aus dem isolierten CLI-Tempverzeichnis entfernen. Bei jedem Aufruf wird Exitcode 0 erwartet. Der abschließende Lauf meldet „PASS CodeMirror save and reopen“. Die [Ergebnisse für Schritt 2](#207--fcv-terminerinnerung--schritt-2) stehen am Ende des Index.
 
 ## Ergebnis am 25.12.2026
+
+**Historischer Stand der Neujahrsaktion**
 
 **Testumgebung** mit PHP 8.4.28, Joomla 6.2.2, DPCalendar 11.1.0, MySQL 9.7.4, Node.js 26.15.1 und Edge 159.0.4402.78. Der native Joomla-Task, die Formulare, die CodeMirror-Webcomponents, die Scheduler-Sperren und die Datenbank waren echt. Zahlungsantworten, Käuferdaten, Einwilligungen und Zustellzustände waren synthetisch. Die Browserprüfung verwendete die gerenderten Maildateien und die Editorfelder in einem lokalen Formular. Die native Webcron-Prüfung wurde direkt aufgerufen.
 
@@ -111,3 +116,23 @@ Nach der Isolationsprüfung und der CLI-Initialisierung unter „Ausführung“ 
 Der feste Sollvergleich nutzt die simulierte Zeit vor Saisonbeginn. Der manuelle Joomla-Aufruf wird mit der Prognose zur tatsächlichen Laufzeit verglichen. Am 30.12. lieferten beide dieselbe Tagesplanung. Die Saisonzeile summiert die fälligen Adressen je Tag. Über die Saison sind es 37 unterschiedliche Käuferadressen.
 
 Geprüft sind auch die Berliner Zeitgrenzen, Sommerzeit, ein ausgefallener Tag, kurzfristige Buchungen, Mehrfachkäufe, Seitenwechsel, Kontonachweise, Gastkäufe, widersprüchliche Identitäten und die öffentliche Sichtbarkeit. Die SQL-Prüfung meldete null Zugriffe auf Zahlungsfelder. Der Probelauf erzeugte null Mailübergaben und null Reservierungen. Die Simulation der bereits berücksichtigten Adressen läuft ausschließlich im Speicher. Die dauerhafte Saisonsperre gehört zu Schritt 3.
+
+## #207 · FCV-Terminerinnerung · Schritt 2
+
+**Testumgebung 31.12.2026** · Joomla 6.2.2, DPCalendar 11.1.0, PHP 8.4.28, MySQL 9.7.4, Node.js 26.15.1 und Edge 159.0.4402.78. Die Regression verwendet das DEV-Plugin in der isolierten Joomla-TEST-Laufzeit. Der Testaufbau simuliert Benutzer, Webcron, SMTP und die HTTP-Antworten im Browser. Der PHP-Lauf prüft den Joomla-Vorschauhandler zusätzlich direkt mit Administratorrechten, POST und Sitzungstoken.
+
+| Lauf | Ergebnis | Exitcode |
+| --- | --- | ---: |
+| `event-mailing.php` | 1.953 Prüfungen bestanden | 0 |
+| `event-mailing.php --approval` über den PowerShell-Block unter Phase 2a | 2.940 Prüfungen bestanden | 0 |
+| `event-mailing.php --editor` | 1.971 Prüfungen bestanden | 0 |
+| `event-mailing-browser.cjs` mit `--editor --source` und mit `--editor` | Je 18 Layoutfälle, acht Live-Kombinationen und 13 Vorschauanfragen bestanden | 0 |
+| `event-mailing.php --roundtrip` | 103 Prüfungen für Speichern und Wiederöffnen bestanden | 0 |
+
+Die Regressionen aus Schritt 1 bestätigten den Sollplan an allen vier Tagen mit 37 Erinnerungen und 47 Karten für die 46 synthetischen Buchungen. Der Probelauf und die Vorschau erzeugten keine Mailübergaben oder Versandmarker. Die PHP-Syntax, die Formular-XML, die fünf Sprachfassungen sowie die JS- und CSS-Quellen mit ihren Min-Dateien bestanden die Prüfung.
+
+Die Browserprüfung rendert Joomlas originale Scheduler-Ansicht mit den installierten Atum-, Choices- und CodeMirror-Dateien. Die Vorschau zeigt fiktive Empfänger. Der Browser reicht die Eingaben über eine lokale Simulation an denselben PHP-Renderer weiter. Geprüft sind auch Tastaturbedienung, Vollbild, Fehlerfokus, der Wechsel zwischen den Vorlagen, die Reaktion auf ungespeicherte Eingaben und die Darstellung mit und ohne Bilder. Die Mailansichten wurden bei 320, 390 und 1.024 Pixeln geprüft, die Aufgabenmaske bei 320, 390 und 1.440 Pixeln.
+
+Die PHP-Prüfung deckt zusätzlich die Countdown-Grammatik bei 1, 3, 7 und 25 Tagen, die Anrede ohne Vornamen, die beiden Gastkontakte, die terminbezogenen Kontohinweise und die einmalige Gruppeninformation ab. Eine geänderte Auswahl, ein anderer Vorlauf oder ein geänderter Betreff macht die alte Testfreigabe ungültig. Veraltete Vorlagen werden im Formular angezeigt und vor dem Speichern beanstandet.
+
+Die lokalen Abnahmebilder und Mailbeispiele liegen in `_local/dev0.0.33/terminerinnerung-207/`. Die Prüfung der Webcron-Zulassung im Systemplugin 0.0.32 und die tatsächliche Zuordnung der Berichtsziele gehören zu Schritt 3.

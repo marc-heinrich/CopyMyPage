@@ -62,6 +62,9 @@ check(path207($root) === 'c:/wamp/www/joomla6_test' && path207($dev) === 'c:/wam
 define('_JEXEC', 1);
 define('JDEBUG', false);
 define('JPATH_BASE', $root);
+if (in_array('--editor', $argv, true)) {
+    define('JPATH_THEMES', $root . '/administrator/templates');
+}
 $approvalHome = null;
 if (($argv[1] ?? '') === '--approval') {
     $approvalHome = str_replace('\\', '/', $argv[2] ?? '');
@@ -97,6 +100,20 @@ foreach ([
     'Joomla\\Plugin\\Editors\\Codemirror\\' => $root . '/plugins/editors/codemirror/src',
 ] as $ns => $path) {
     $loader->addPsr4($ns, $path);
+}
+
+// Offline browser fixture. The real authenticated Joomla event is exercised below in the integration test.
+if (($argv[1] ?? '') === '--preview-fixture') {
+    $payload = json_decode(stream_get_contents(STDIN), true, 8, JSON_THROW_ON_ERROR);
+    try {
+        $preview = (new Templates($payload))->preview($payload['account'], $payload['multiple'], $payload['several'],
+            new DateTimeImmutable('2027-01-16 10:00:00', new DateTimeZone('Europe/Berlin')));
+        unset($preview['parts']);
+    } catch (InvalidArgumentException $error) {
+        $preview = ['error' => $error->getMessage()];
+    }
+    echo json_encode(['success' => true, 'data' => [$preview]], JSON_THROW_ON_ERROR);
+    exit;
 }
 
 final class SimulatedSmtp207 extends PHPMailer\PHPMailer\SMTP
@@ -203,7 +220,7 @@ try {
         fclose($handle);
     }
     check(hash_file('sha256', $sourceForm) === hash_file('sha256', $testForm), 'Form differs from DEV');
-    foreach (['scheduler_tasks', 'scheduler_logs', 'assets', 'extensions', 'users', 'dpcalendar_bookings', 'dpcalendar_tickets',
+    foreach (['scheduler_tasks', 'scheduler_logs', 'assets', 'extensions', 'users', 'usergroups', 'dpcalendar_bookings', 'dpcalendar_tickets',
         'dpcalendar_events', 'copymypage_ticket_carts', 'categories'] as $table) {
         $connection->query("CREATE TABLE $prefix$table LIKE cmp_$table");
         $tables[] = $table;
@@ -242,7 +259,7 @@ try {
         }
     };
     $app->loadLanguage($language);
-    (new ReflectionProperty($app, 'template'))->setValue($app, (object) ['template' => 'cassiopeia', 'parent' => '', 'params' => new Registry()]);
+    (new ReflectionProperty($app, 'template'))->setValue($app, (object) ['template' => in_array('--editor', $argv, true) ? 'atum' : 'cassiopeia', 'parent' => '', 'params' => new Registry()]);
     $app->loadDocument(new Joomla\CMS\Document\HtmlDocument([
         'webAssetManager' => new Joomla\CMS\WebAsset\WebAssetManager(new Joomla\CMS\WebAsset\WebAssetRegistry()),
     ]));
@@ -278,7 +295,7 @@ try {
     foreach (['copymypage.release_reservations', 'copymypage.reconcile_payments', Campaign::TYPE] as $routine) {
         check($options->findOption($routine) !== null, 'Routine ' . $routine);
     }
-    check($options->findOption(Campaign::TYPE)->getTitle() === 'CopyMyPage – Personalisiertes Veranstaltungsmailing', 'Task title');
+    check($options->findOption(Campaign::TYPE)->getTitle() === 'CopyMyPage – FCV-Terminerinnerung', 'Task title');
     foreach (['copymypage.release_reservations' => 'max_seconds', 'copymypage.reconcile_payments' => 'timeout_minutes'] as $type => $field) {
         $otherForm = $forms->createForm('com_scheduler.task', ['control' => 'jform']);
         $otherForm->loadFile(JPATH_COMPONENT . '/forms/task.xml');
@@ -301,9 +318,15 @@ try {
     $model->setState('task.id', 0);
     $form = $model->getForm();
     check((int) $form->getValue('state') === 0 && $form->getFieldAttribute('state', 'default') === '0', 'Initial state');
-    check(substr_count($form->getField('mailing_preview', 'params')->input, '<iframe ') === 2, 'Initial previews');
-    $params = ['mode' => 'preview', 'event_ids' => '', 'individual_log' => '0', 'log_file' => ''];
-    $editorMarkup = '';
+    $initial = $form->getField('mailing_preview', 'params')->input;
+    check(substr_count($initial, '<iframe ') === 1 && substr_count($initial, 'role="switch"') === 3, 'Initial preview');
+    check($form->getField('subject', 'params')->value === Templates::SUBJECT
+        && (int) $form->getField('lead_days', 'params')->value === 7, 'Initial subject and lead');
+    check($form->getField('event_ids', 'params')->multiple && $form->getField('event_ids', 'params')->value === [],
+        'Empty multiple selection');
+    check(count($form->getFieldset('mailing_reports')) === 2, 'Separate addresses in advanced settings');
+    $params = ['mode' => 'preview', 'event_ids' => '', 'individual_log' => '0', 'log_file' => '',
+        'lead_days' => '7', 'subject' => Templates::SUBJECT, 'success_email' => '', 'failure_email' => ''];
     $sourceField = $form->getField('test_source', 'params');
     check($sourceField && $sourceField->value === 'bookings'
         && $sourceField->showon === 'mode:test_preflight,test_send'
@@ -316,7 +339,6 @@ try {
 
         check($field && $field->value === $html, 'Default HTML ' . $name);
         $markup = $field->input;
-        $editorMarkup .= $markup;
         check(str_contains($markup, '<joomla-editor-codemirror'), 'CodeMirror ' . $name);
         preg_match('/<textarea[^>]*>(.*?)<\/textarea>/s', $markup, $match);
         check(html_entity_decode($match[1], ENT_QUOTES | ENT_HTML5, 'UTF-8') === $html, 'Editor text ' . $name);
@@ -329,18 +351,20 @@ try {
         $path = sys_get_temp_dir() . '/cmp207-source.html';
         check(!file_exists($path) && file_put_contents($path, $markup) === strlen($markup), 'Source form fixture');
     }
-    if (in_array('--editor', $argv, true)) {
-        $path = sys_get_temp_dir() . '/cmp207-editors.html';
-        check(!file_exists($path) && file_put_contents($path, $editorMarkup) === strlen($editorMarkup), 'Editor fixture');
-    }
+
     if (in_array('--roundtrip', $argv, true)) {
         $path = sys_get_temp_dir() . '/cmp207-edited.json';
         $edited = json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
         foreach (Templates::defaults() as $name => $html) {
-            $expected = str_replace('Helau!', 'Helau! 🎉', $params[$name]) . "\r\n<!-- Test -->";
+            $expected = $params[$name] . "\r\n<p>Änderung " . $name . "</p>";
             check($edited[$name] === $expected, 'Editor change ' . $name);
             $params[$name] = $edited[$name];
         }
+        $params['subject'] = $edited['subject'];
+        $params['lead_days'] = $edited['lead_days'];
+        $params['event_ids'] = $edited['event_ids'];
+        check($params['subject'] === 'Vorschau {{salutation}}{{subjectUntil}}' && $params['lead_days'] === '3',
+            'Subject and lead time round trip');
     }
     $params['notifications'] = array_fill_keys(array_keys(Campaign::NOTIFICATIONS), 1);
     $filtered = $form->filter(['type' => Campaign::TYPE, 'state' => 1, 'params' => $params]);
@@ -379,17 +403,57 @@ try {
     foreach (Templates::defaults() as $name => $html) {
         check($form->getField($name, 'params')->value === $stored[$name], 'Reopened ' . $name);
     }
+    if (in_array('--roundtrip', $argv, true)) {
+        check($form->getField('event_ids', 'params')->value === ['1', '2']
+            && $form->getField('subject', 'params')->value === $edited['subject']
+            && $form->getField('lead_days', 'params')->value === '3', 'Reopen browser changes');
+        $savedPreview = (new Templates($stored))->preview(true, true, true);
+        check($savedPreview['subject'] === 'Vorschau Helau Anna! Noch drei Tage'
+            && str_contains($savedPreview['text'], 'Änderung dashboard') && str_contains($savedPreview['text'], 'Noch 3 Tage!'),
+            'Reopened task renders saved preview');
+        echo 'PASS CodeMirror save and reopen ', $GLOBALS['checks'], PHP_EOL;
+        return;
+    }
     $preview = $form->getField('mailing_preview', 'params')->input;
 
-    check(substr_count($preview, '<iframe ') === 2 && substr_count($preview, 'sandbox=""') === 2, 'Synthetic previews');
+    check(substr_count($preview, '<iframe ') === 1 && substr_count($preview, 'sandbox=""') === 1, 'Sandboxed preview');
 
     foreach (['<script>alert(1)</script>', '<img src="https://example.invalid/x">', '{{unknown}}'] as $invalid) {
         $broken = $data;
         $broken['params']['main'] .= $invalid;
         check(!$model->save($broken), 'Invalid template');
     }
+    foreach (['success_email', 'failure_email'] as $name) {
+        foreach (['bad', 'two@example.invalid,other@example.invalid', "one@example.invalid\r\nCc: other@example.invalid"] as $invalid) {
+            $broken = $data;
+            $broken['params'][$name] = $invalid;
+            check(!$model->save($broken), 'Reject invalid report address ' . $name);
+        }
+    }
+    $same = array_replace($params, ['success_email' => 'report@example.invalid', 'failure_email' => 'report@example.invalid']);
+    $separate = array_replace($same, ['failure_email' => 'errors@example.invalid']);
+    $reports = json_decode(Campaign::serialize($separate), true, 512, JSON_THROW_ON_ERROR);
+    check($reports['success_email'] === 'report@example.invalid' && $reports['failure_email'] === 'errors@example.invalid',
+        'Separate report addresses');
+    check(json_decode(Campaign::serialize($same), true)['success_email'] === 'report@example.invalid', 'Same report address');
+    foreach (['subject' => "New\r\nBcc: other@example.invalid", 'guest' => '<a href="https://invalid">X</a>',
+        'card' => '<p style="color:red">X</p>', 'dashboard' => '<img src="https://invalid">', 'admission' => '<script>X</script>'] as $name => $invalid) {
+        $broken = $data;
+        $broken['params'][$name] .= $invalid;
+        check(!$model->save($broken), 'Reject unsafe ' . $name);
+    }
+    $hidden = $data;
+    $hidden['params']['admission'] = str_replace('jeder QR-Code nur einmal gültig ist',
+        '<!-- jeder QR-Code nur einmal gültig ist -->', $params['admission']);
+    check(!$model->save($hidden), 'The single-use notice must be visible');
+    $legacy = $data;
+    $legacy['params']['main'] = '<html><body>Eigener Text</body></html>';
+    check(!$model->save($legacy), 'Obsolete template requires explicit replacement');
+    $form->setValue('main', 'params', $legacy['params']['main']);
+    check($form->getField('main', 'params')->value === $legacy['params']['main'], 'Keep the stored custom template on edit');
+    $form->setValue('main', 'params', $params['main']);
     $excess = $data;
-    $excess['params']['main'] .= str_repeat('ä', 10000);
+    $excess['params']['main'] .= str_repeat('ä', 35000);
     check(!$model->save($excess), 'Oversize must be rejected');
     check($db->setQuery('SELECT params FROM #__scheduler_tasks')->loadResult() === $record->params, 'No truncation');
     $size = strlen(Campaign::serialize($data['params']));
@@ -438,7 +502,10 @@ try {
     check($auto instanceof Task && $auto->run(), 'Automatic preview');
     check((int) $db->setQuery('SELECT state FROM #__scheduler_tasks')->loadResult() === 1, 'Preview keeps schedule');
     $data['params']['mode'] = 'dry_run';
-    $data['params']['event_ids'] = '1, 2, 3, 4, 5, 6, 7';
+    $data['params']['event_ids'] = ['1', '2', '3', '4', '5', '6', '7'];
+    check(Campaign::eventIds($data['params']) === [1, 2, 3, 4, 5, 6, 7]
+        && Campaign::eventIds(['event_ids' => '1, 2, 3, 4, 5, 6, 7']) === [1, 2, 3, 4, 5, 6, 7],
+        'Multiple selection and existing CSV values');
     $data['params']['notifications'] = array_fill_keys(array_keys(Campaign::NOTIFICATIONS), 1);
     check($model->save($data), 'Dry run configuration');
     $saved = $db->setQuery('SELECT params FROM #__scheduler_tasks')->loadResult();
@@ -477,10 +544,53 @@ try {
         check(str_contains($mail['html'], 'max-width:620px') && str_contains($mail['html'], '<!--[if mso]>')
             && str_contains($mail['html'], 'prefers-reduced-motion') && !str_contains($mail['html'], 'Vorschau anpassen'), 'Layout');
         check(substr_count($mail['html'], 'data:image/gif;base64,') === 2, 'Animated fireworks');
-        foreach (['Hallo Anna,', 'Eröffnungssitzung', '19:30 Uhr', '14:00 Uhr', 'Helau!'] as $text) {
+        foreach (['Helau Anna!', 'Eröffnungssitzung', '19:30 Uhr', 'Helau!', 'Noch 7 Tage!', 'jeder QR-Code nur einmal gültig ist'] as $text) {
             check(str_contains($mail['html'], $text) && str_contains($mail['text'], $text), 'Parity ' . $text);
         }
-        check(str_contains($mail['text'], 'Ein Tipp von uns') === ($variant === 'account'), 'Dashboard tip');
+        check(str_contains($mail['text'], 'Du möchtest deine Tickets weitergeben?') === ($variant === 'account')
+            && str_contains($mail['text'], 'Wo finde ich meine Tickets?') === ($variant === 'guest'), 'Matching service hint');
+    }
+    $sampleDate = new DateTimeImmutable('2027-01-16 10:00', $zone);
+    foreach ([1 => ['Morgen', 'Noch ein Tag'], 3 => ['In drei Tagen', 'Noch drei Tage'],
+        7 => ['In einer Woche', 'Noch eine Woche'], 25 => ['In 25 Tagen', 'Noch 25 Tage']] as $lead => [$until, $subject]) {
+        $design = array_replace($dry, ['lead_days' => $lead, 'card' => $dry['card'] . "\n<p>{{days}}</p>"]);
+        $renderer = new Templates($design);
+        $example = $renderer->preview(false, false, false, $sampleDate);
+        $title = $subject . ' bis zum Karneval beim FCV';
+        check($example['subject'] === '🎉 Helau Anna! ' . $title, 'Subject with first name ' . $lead);
+        $unnamed = $renderer->render('', [['account' => false, 'allDay' => false, 'start' => $sampleDate, 'title' => 'Test']]);
+        check($unnamed['subject'] === '🎉 ' . $title && str_contains($unnamed['text'], 'Fernbreitenbach Helau!'), 'Nameless ' . $lead);
+        foreach (['html', 'text'] as $format) {
+            check(str_contains($example[$format], 'Noch ' . $lead . ($lead === 1 ? ' Tag!' : ' Tage!'))
+                && str_contains($example[$format], $until . ' ist es endlich so weit!')
+                && str_contains($example[$format], $format === 'html' ? "<p>$lead</p>" : "\n$lead\n"), 'Countdown ' . $format . ' ' . $lead);
+        }
+    }
+    foreach ([false, true] as $account) {
+        foreach ([false, true] as $multiple) {
+            foreach ([false, true] as $several) {
+                $mail = $templates->preview($account, $multiple, $several, $sampleDate);
+                check(substr_count($mail['html'], 'class="event-card"') === ($several ? 2 : 1)
+                    && substr_count($mail['html'], 'Ihr kommt als Gruppe?') === (int) $multiple
+                    && substr_count($mail['text'], 'Ihr kommt als Gruppe?') === (int) $multiple
+                    && str_contains($mail['text'], 'Teilen-Pfeil') === $account
+                    && str_contains($mail['text'], 'PDF herunterladen') === $account
+                    && str_contains($mail['text'], 'jeder QR-Code nur einmal gültig ist'), 'Preview combination');
+                foreach (['mailto:info@fernbreitenbacher-carneval.de', 'https://fernbreitenbacher-carneval.de/de/section/contact.html'] as $url) {
+                    check(str_contains($mail['html'], 'href="' . $url . '"') === !$account
+                        && str_contains($mail['text'], str_replace('mailto:', '', $url)) === !$account, 'Guest contact');
+                }
+            }
+        }
+    }
+    if (in_array('--editor', $argv, true)) {
+        foreach (['guest' => [false, false, false], 'account' => [true, true, true]] as $variant => $flags) {
+            $mail = $templates->preview(...[...$flags, $sampleDate]);
+            foreach (['html', 'text'] as $format) {
+                $path = sys_get_temp_dir() . '/cmp207-' . $variant . '.' . ($format === 'text' ? 'txt' : 'html');
+                check(!file_exists($path) && file_put_contents($path, $mail[$format]) === strlen($mail[$format]), 'Preview fixture');
+            }
+        }
     }
     check(!Campaign::finished(['window' => 'open', 'complete' => false]), 'Incomplete batch');
     check(Campaign::finished(['window' => 'expired']) && !Campaign::finished(['window' => 'early']), 'Expiry');
@@ -516,6 +626,10 @@ try {
         (205,202,'All day','2027-02-02 00:00:00','2027-02-02 23:59:59',1,1,204),
         (206,203,'Private','2027-01-23 19:00:00','2027-01-23 21:00:00',1,0,0),
         (207,204,'Hidden','2027-01-23 19:00:00','2027-01-23 21:00:00',1,0,0)")->execute();
+    $available = (new Recipients($db))->availableEvents(new DateTimeImmutable('2027-01-16 10:00', new DateTimeZone('Europe/Berlin')));
+    check(array_keys($available) === [1, 202, 2, 8, 201, 6, 205], 'Chronological public event options');
+    $field = $form->getField('event_ids', 'params', '202, 201, 999');
+    check($field->value === ['202', '201', '999'], 'Read legacy event selection');
     $sample = array_replace($dry, ['mode' => 'test_send', 'test_source' => 'sample',
         'event_ids' => '201,202,201,203', 'test_start' => '2026-12-25 16:00', 'test_end' => '2026-12-25 17:00',
         'test_run_id' => str_repeat('e', 32)]);
@@ -625,14 +739,21 @@ try {
     check(count($buyers['guest@example.invalid']['events']) === 2
         && strpos($render('guest')['text'], 'Eröffnungssitzung') < strpos($render('guest')['text'], 'Karneval Alt & Jung'), 'Grouping');
     foreach (['guest', 'later', 'missing', 'blocked', 'nameless', 'special'] as $key) {
-        check(!str_contains($render($key)['text'], 'Ein Tipp von uns'), 'No hint ' . $key);
+        check(!str_contains($render($key)['text'], 'Du möchtest deine Tickets weitergeben?'), 'No hint ' . $key);
     }
     foreach (['account', 'registration', 'mixed'] as $key) {
-        check(str_contains($render($key)['text'], 'Ein Tipp von uns'), 'Account ' . $key);
+        check(str_contains($render($key)['text'], 'Du möchtest deine Tickets weitergeben?'), 'Account ' . $key);
     }
-    check(substr_count($render('mixed')['text'], 'Karneval Alt & Jung') === 1
+    check(substr_count($render('mixed')['text'], 'Karneval Alt & Jung') === 2
         && substr_count($render('mixed')['text'], 'Eröffnungssitzung') === 2, 'Mixed purchases');
-    check($render('nameless')['subject'] === 'Frohes neues Jahr!' && str_contains($render('nameless')['text'], 'Ganztägig'), 'No name');
+    $mixedHtml = $render('mixed')['html'];
+    $dashboardPart = explode('<tr class="guest">', explode('<tr class="dashboard">', $mixedHtml)[1])[0];
+    $guestPart = explode('<tr class="admission">', explode('<tr class="guest">', $mixedHtml)[1])[0];
+    check(str_contains($dashboardPart, 'Eröffnungssitzung') && !str_contains($dashboardPart, 'Karneval Alt')
+        && !str_contains($guestPart, 'Eröffnungssitzung') && str_contains($guestPart, 'Karneval Alt')
+        && !str_contains($mixedHtml, 'Ihr kommt als Gruppe?'), 'Mixed service hints and separate single tickets');
+    check(substr_count($render('guest')['text'], 'Ihr kommt als Gruppe?') === 1, 'One group hint for multiple tickets');
+    check($render('nameless')['subject'] === '🎉 Noch eine Woche bis zum Karneval beim FCV' && str_contains($render('nameless')['text'], 'Ganztägig'), 'No name');
     check(str_contains($render('special')['html'], 'Änne &amp; &lt;Test&gt;')
         && str_contains($render('special')['text'], 'Änne & <Test>'), 'Escaping');
     check(array_column($buyers['guest@example.invalid']['events'], 'ticketCount') === [2, 2]
@@ -706,6 +827,14 @@ try {
     $admin->loadIdentity($user);
     $admin->getInput()->set('id', $data['id']);
     $admin->getInput()->set('params', array_replace($forged, ['event_ids' => '201,202']));
+    $admin->getInput()->server->set('REQUEST_METHOD', 'POST');
+    $admin->getInput()->set('option', 'com_scheduler');
+    $admin->getInput()->set('view', 'task');
+    $container->share('AdministratorRouter', new Joomla\CMS\Router\AdministratorRouter());
+    $admin->loadDocument($app->getDocument());
+    (new ReflectionProperty($admin, 'template'))->setValue($admin, (object) [
+        'template' => 'atum', 'parent' => '', 'params' => new Registry(),
+    ]);
     $runnerPlugin = new Joomla\Plugin\System\ScheduleRunner\Extension\ScheduleRunner(['name' => 'schedulerunner', 'type' => 'system']);
     $runnerPlugin->setApplication($admin);
     $runnerPlugin->setDispatcher($dispatcher);
@@ -734,6 +863,80 @@ try {
     Factory::$application = $admin;
     $plugin->setApplication($admin);
     try {
+        $ajax = static function (array $values) use ($admin, $dispatcher): array {
+            $input = $admin->getInput();
+            $input->post->set('mailing', json_encode($values, JSON_THROW_ON_ERROR));
+            $event = new Joomla\CMS\Event\Plugin\AjaxEvent('onAjaxCopymypagemailingpreview', ['subject' => $admin]);
+            $dispatcher->dispatch($event->getName(), $event);
+
+            return $event->getArgument('result')[0];
+        };
+        $admin->getInput()->server->set('HTTP_X_CSRF_TOKEN', Joomla\CMS\Session\Session::getFormToken());
+        if (in_array('--editor', $argv, true)) {
+            $admin->getLanguage()->load('joomla', JPATH_ADMINISTRATOR, 'de-DE', true);
+            $admin->getLanguage()->load('com_scheduler', JPATH_ADMINISTRATOR, 'de-DE', true);
+            $admin->getLanguage()->load('plg_editors_codemirror', JPATH_ADMINISTRATOR, 'de-DE', true);
+            Factory::$document = $admin->getDocument();
+            $manager = $admin->getDocument()->getWebAssetManager();
+            foreach (['vendor', 'system', 'com_scheduler'] as $name) {
+                $manager->getRegistry()->addRegistryFile('media/' . $name . '/joomla.asset.json');
+            }
+            $form->setValue('event_ids', 'params', '1,2');
+            $form->setValue('title', null, 'FCV-Terminerinnerung');
+            $form->setValue('mode', 'params', 'dry_run');
+            $form->setValue('state', null, 0);
+            $form->addControlField('task');
+            $view = new class extends Joomla\Component\Scheduler\Administrator\View\Task\HtmlView {
+                public $useCoreUI;
+                public $fieldset;
+                public $showOptions;
+
+                public function editForm($form, $item): string
+                {
+                    $this->form = $form;
+                    $this->item = $item;
+                    $this->canDo = new Registry(['core.admin' => false]);
+                    $this->setDocument($this->app->getDocument());
+                    $this->setLayout('edit');
+                    $this->addTemplatePath(JPATH_COMPONENT . '/tmpl/task');
+
+                    return $this->loadTemplate();
+                }
+            };
+            $item = clone $reopened;
+            $item->taskOption = $options->findOption(Campaign::TYPE);
+            $markup = $view->editForm($form, $item);
+            check(str_contains($markup, 'id="task-form"') && str_contains($markup, 'id="jform_params_success_email"') && str_contains($markup, 'id="jform_params_failure_email"')
+                && substr_count($markup, 'class="cmp-mail-template"') === 5, 'Native scheduler task markup');
+            $path = sys_get_temp_dir() . '/cmp207-editors.html';
+            check(!file_exists($path) && file_put_contents($path, $markup) === strlen($markup), 'Joomla task fixture');
+        }
+        $samplePreview = $ajax(array_replace($dry, ['account' => true, 'multiple' => true, 'several' => true, 'lead_days' => 3]));
+        check(!isset($samplePreview['parts']) && str_contains($samplePreview['text'], 'In drei Tagen')
+            && str_contains($samplePreview['text'], 'Ihr kommt als Gruppe?'), 'Preview event uses the shared renderer');
+        check($ajax(array_replace($dry, ['main' => '<html><body>Alter Text</body></html>'])) === ['error' => 'MAIN'],
+            'Old template flagged in preview');
+        check($ajax(array_replace($dry, ['guest' => '<script>alert(1)</script>'])) === ['error' => 'GUEST'],
+            'Preview rejects unsafe content and identifies field');
+        $admin->getInput()->server->set('REQUEST_METHOD', 'GET');
+        try {
+            $ajax($dry);
+            check(false, 'GET preview must fail');
+        } catch (RuntimeException $error) {
+            check($error->getCode() === 403, 'Preview requires POST');
+        }
+        $admin->getInput()->server->set('REQUEST_METHOD', 'POST');
+        // An established session rejects a bad token without the new-session login redirect.
+        $admin->getSession()->set('session.counter', 2);
+        $admin->getInput()->server->set('HTTP_X_CSRF_TOKEN', 'invalid');
+        try {
+            $ajax($dry);
+            check(false, 'Preview requires a token');
+        } catch (RuntimeException $error) {
+            check($error->getCode() === 403, 'Invalid preview token');
+        }
+        check($taskState() === $before && $snapshot() === $business && $mailRequests === 0 && $countRuns() === 0,
+            'Preview does not write or send');
         $result = $manualRun($user);
         $output = $result['output'] ?? '';
         $expected = Campaign::buyerPreflight($dry, new DateTimeImmutable('now'), $db);
@@ -748,6 +951,12 @@ try {
         $restricted->guest = 0;
         $reads = $db->buyerReads;
         $denied = $manualRun($restricted);
+        try {
+            $ajax($dry);
+            check(false, 'Unauthorized user must not preview');
+        } catch (RuntimeException $error) {
+            check($error->getCode() === 403, 'Preview checks edit permission');
+        }
         check($denied['status'] === Joomla\Component\Scheduler\Administrator\Task\Status::KNOCKOUT
             && !isset($denied['output']), 'No buyer inspection without scheduler management permission');
         $unprivileged = new class extends User {
@@ -858,7 +1067,7 @@ try {
     check(array_column($testBuyer['events'], 'id') === [1, 2], 'Distinct event IDs');
     $cards = $templates->render($testBuyer['firstName'], $testBuyer['events'], true);
     check(substr_count($cards['html'], 'Gleicher Titel') === 2 && str_contains($cards['html'], 'Rot &quot;A&quot; &amp; B')
-        && !str_contains($cards['html'], 'Ein Tipp von uns'), 'Titles and alt escaping');
+        && !str_contains($cards['html'], 'Du möchtest deine Tickets weitergeben?'), 'Titles and alt escaping');
     check(strpos($cards['text'], '23. Januar') < strpos($cards['text'], '31. Januar')
         && str_contains($cards['text'], '19:30 Uhr') && str_contains($cards['text'], '14:00 Uhr'), 'Time and order');
     $matches = [];
@@ -909,6 +1118,8 @@ try {
         && TestApproval::verify($private, $root, 'other', $data['id'], $test) === null
         && TestApproval::verify($private, $root, 'fixture207', $data['id'] + 1, $test) === null
         && TestApproval::verify($private, $root, 'fixture207', $data['id'], array_replace($test, ['lead_days' => 25])) === null
+        && TestApproval::verify($private, $root, 'fixture207', $data['id'], array_replace($test, ['event_ids' => ['1', '2']])) === null
+        && TestApproval::verify($private, $root, 'fixture207', $data['id'], array_replace($test, ['subject' => 'Andere Vorschau'])) === null
         && TestApproval::verify($private, $root, 'fixture207', $data['id'], array_replace($test, ['booking_ids' => '110'])) === null,
         'Approval bound to site, installation, task and parameters');
     foreach (['bad', 'two@example.invalid,other@example.invalid', $address . "\r\nBcc: other@example.invalid"] as $badAddress) {
@@ -929,9 +1140,7 @@ try {
     $filteredTest = $form->filter(['type' => Campaign::TYPE, 'params' => $test]);
     check($filteredTest['params']['mode'] === 'test_send' && $filteredTest['params']['test_run_id'] === $test['test_run_id'],
         'Test mode filter');
-    $sample['main'] = $test['main'];
-    $sample['card'] = $test['card'];
-    $sample['dashboard'] = $test['dashboard'];
+    $sample = array_replace($sample, array_intersect_key($test, Templates::defaults()));
     $sample['event_ids'] = '201,202,201,203';
     $changeSource = static function (array $params) use ($data, $model, $factory, $forms, $db, $user): array {
         $save = array_replace($data, ['state' => 0, 'params' => $params]);
@@ -1060,7 +1269,7 @@ try {
     check($competing->execute($test, $data['id'], $address, $mailer, $clock, $send)['handoff'] === 'accepted'
         && $smtp->recipients === [$address] && count($smtp->messages) === 1, 'Exactly one envelope');
     $mime = $smtp->messages[0];
-    check(str_contains($mime, 'To: ' . $address) && str_contains($mime, 'Subject: [TEST] ')
+    check(str_contains($mime, 'To: ' . $address) && str_contains(mb_decode_mimeheader($mime), 'Subject: [TEST] ')
         && !preg_match('/^(?:Cc|Bcc):/mi', $mime)
         && !str_contains($mime, 'testbuyer@example.invalid') && !str_contains($mime, 'holder@example.invalid')
         && str_contains($mime, 'multipart/alternative') && str_contains($mime, 'multipart/related')
@@ -1083,7 +1292,7 @@ try {
         }
     }
     check(count($inline) === 5 && count($parts) === 2, 'MIME part count');
-    foreach (['Aktueller Titel', '20:45 Uhr', 'Gleicher Titel', '14:00 Uhr', 'Hallo Test,'] as $value) {
+    foreach (['Aktueller Titel', '20:45 Uhr', 'Gleicher Titel', '14:00 Uhr', 'Helau Test!'] as $value) {
         check(str_contains($parts['text/plain'], $value) && str_contains($parts['text/html'], $value), 'MIME parity');
     }
     check(!str_contains($parts['text/html'], 'data:image') && !str_contains($parts['text/html'], 'Rot &quot;A&quot;'), 'Current image');
@@ -1136,12 +1345,12 @@ try {
         check($again['handoff'] === 'reserved', 'Concurrent sample blocked');
         check(str_starts_with($mail->Subject, '[TEST] ') && str_contains($mail->Subject, 'Anna')
             && substr_count($mail->Body, 'class="event-card"') === 2 && substr_count($mail->Body, 'class="event-photo"') === 1
-            && !str_contains($mail->Body, 'example.invalid/blocked.jpg') && !str_contains($mail->Body, 'Ein Tipp von uns'),
+            && !str_contains($mail->Body, 'example.invalid/blocked.jpg') && !str_contains($mail->Body, 'Du möchtest deine Tickets weitergeben?'),
             'Sample HTML and subject');
         foreach ([$mail->Body, $mail->AltBody] as $body) {
-            check(str_contains($body, 'Hallo Anna,') && str_contains($body, '19:30 Uhr') && str_contains($body, '14:00 Uhr')
+            check(str_contains($body, 'Helau Anna!') && str_contains($body, '19:30 Uhr') && str_contains($body, '14:00 Uhr')
                 && strpos($body, 'Erster') < strpos($body, 'Zweiter') && !str_contains($body, 'Cancelled')
-                && !str_contains($body, 'Ein Tipp von uns'), 'Chronological sample alternatives');
+                && !str_contains($body, 'Du möchtest deine Tickets weitergeben?'), 'Chronological sample alternatives');
         }
         check(count($mail->getAttachments()) === 4 && !$mail->getCcAddresses() && !$mail->getBccAddresses(),
             'Only inline assets and no additional recipients');
